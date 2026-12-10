@@ -3731,6 +3731,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "mqttoxide"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "directories",
+ "gpui-component",
+ "gpui-kit-assets",
+ "gpui-pre",
+ "gpui-pre-platform",
+ "rumqttc",
+ "rustls",
+ "rustls-native-certs",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "multiversion"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4468,27 +4489,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "oxide-mqtt"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "directories",
- "gpui-component",
- "gpui-kit-assets",
- "gpui-pre",
- "gpui-pre-platform",
- "rumqttc",
- "rustls",
- "rustls-native-certs",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "uuid",
 ]
 
 [[package]]

@@ -1,10 +1,10 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 
-use super::{OxideMqtt, json_view};
-use crate::mqtt::ReceivedMessage;
+use super::{MqttOxide, json_view, value_style::type_color};
+use crate::payload::{self, is_scalar, scalar_value, text_preview};
 use gpui_component::{ActiveTheme, Disableable, IconName, button::Button};
 
-pub(super) fn prepare(view: &mut OxideMqtt) {
+pub(super) fn prepare(view: &mut MqttOxide) {
     if let Some((index, node, message)) = view.selected_topic.and_then(|index| {
         let node = view.topics.nodes.get(index)?;
         Some((index, node, node.latest.as_ref()?))
@@ -15,12 +15,16 @@ pub(super) fn prepare(view: &mut OxideMqtt) {
     }
 }
 
-pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
+pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let selected = view
         .selected_topic
         .and_then(|index| view.topics.nodes.get(index));
     let message = selected.and_then(|node| node.latest.as_ref());
-    let structured = view.json.is_json() && !view.json.show_raw;
+    let container = view.json.kind().is_some_and(|kind| kind.is_container());
+    let structured = container && !view.json.show_raw;
+    let scalar_color = message
+        .filter(|message| is_scalar(message, &view.json))
+        .map(|_| type_color(view.json.kind().unwrap_or(crate::json::JsonKind::String)));
 
     div()
         .flex_1()
@@ -50,7 +54,8 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                                 message.original_size == 0 || !message.payload.is_empty();
                             let label = if message.payload.len() < message.original_size {
                                 "Copy preview"
-                            } else if text_preview(message).is_some() {
+                            } else if message.original_size == 0 || text_preview(message).is_some()
+                            {
                                 "Copy payload"
                             } else {
                                 "Copy hex"
@@ -69,7 +74,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                                         let text = if message.original_size == 0 {
                                             String::new()
                                         } else {
-                                            payload_preview(message)
+                                            payload::preview(message)
                                         };
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                             text,
@@ -105,7 +110,47 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         ))
                 })),
         )
-        .children(view.json.is_json().then(|| json_view::toolbar(view, cx)))
+        .children(message.map(|message| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .py_2()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Type:")
+                        .child(
+                            div()
+                                .text_color(scalar_color.unwrap_or(cx.theme().muted_foreground))
+                                .child(payload::type_label(message, &view.json)),
+                        ),
+                )
+                .children(is_scalar(message, &view.json).then(|| {
+                    Button::new("copy-scalar-value")
+                        .icon(IconName::Copy)
+                        .label("Copy value")
+                        .tooltip("Copy the value; strings are copied without JSON quotes")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(message) = this
+                                .selected_topic
+                                .and_then(|index| this.topics.nodes.get(index))
+                                .and_then(|node| node.latest.as_ref())
+                            {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                    scalar_value(message, &this.json),
+                                ));
+                            }
+                        }))
+                }))
+        }))
+        .children(container.then(|| json_view::toolbar(view, cx)))
         .when(message.is_none(), |panel| {
             panel.child(
                 div()
@@ -149,75 +194,12 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                             message.original_size
                         ))
                 }))
-                .child(
-                    div()
-                        .font_family("monospace")
-                        .text_sm()
-                        .child(payload_preview(message)),
-                )
+                .child(div().font_family("monospace").text_sm().child(
+                    if is_scalar(message, &view.json) {
+                        scalar_value(message, &view.json)
+                    } else {
+                        payload::preview(message)
+                    },
+                ))
         }))
-}
-
-fn text_preview(message: &ReceivedMessage) -> Option<&str> {
-    let text = match std::str::from_utf8(&message.payload) {
-        Ok(text) => Some(text),
-        Err(error)
-            if message.payload.len() < message.original_size && error.error_len().is_none() =>
-        {
-            std::str::from_utf8(&message.payload[..error.valid_up_to()]).ok()
-        }
-        Err(_) => None,
-    }?;
-    (!text
-        .chars()
-        .any(|character| character.is_control() && !matches!(character, '\n' | '\r' | '\t')))
-    .then_some(text)
-}
-
-fn payload_preview(message: &ReceivedMessage) -> String {
-    if message.original_size == 0 {
-        return "Empty payload (0 bytes)".into();
-    }
-    if message.payload.is_empty() {
-        return "Payload preview unavailable: memory limit reached.".into();
-    }
-    match text_preview(message) {
-        Some(text) => text.to_owned(),
-        None => message
-            .payload
-            .chunks(16)
-            .map(|chunk| {
-                chunk
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .collect::<Vec<_>>()
-            .join("\n"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn raw_previews_preserve_json_and_text_and_render_binary_as_hex() {
-        let mut message = ReceivedMessage {
-            topic: "test".into(),
-            payload: br#"{"n":1}"#.to_vec(),
-            original_size: 7,
-            qos: 0,
-            retained: false,
-        };
-        assert_eq!(payload_preview(&message), r#"{"n":1}"#);
-        message.payload = b"hello".to_vec();
-        assert_eq!(payload_preview(&message), "hello");
-        message.payload = vec![0xff, 0x00];
-        assert_eq!(payload_preview(&message), "ff 00");
-        message.payload = b"hello\xc3".to_vec();
-        message.original_size = 7;
-        assert_eq!(payload_preview(&message), "hello");
-    }
 }

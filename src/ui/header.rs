@@ -1,13 +1,13 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 
-use super::OxideMqtt;
+use super::MqttOxide;
 use crate::mqtt::ConnectionState;
 use gpui_component::{
     ActiveTheme, Disableable, IconName,
     button::{Button, ButtonVariants},
 };
 
-pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
+pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let menu_open = view.menu_open;
     let active = view.connection_state.is_active();
     let status_color = match &view.connection_state {
@@ -42,7 +42,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                 .flex()
                 .items_center()
                 .gap_4()
-                .child(div().text_size(px(20.0)).child("OxideMQTT"))
+                .child(div().text_size(px(20.0)).child("MqttOxide"))
                 .child(
                     div()
                         .relative()
@@ -113,7 +113,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
         )
 }
 
-fn profile_menu(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
+fn profile_menu(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     div()
         .id("profile-menu")
         .absolute()

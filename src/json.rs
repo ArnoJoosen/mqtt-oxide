@@ -4,14 +4,46 @@ use serde_json::Value;
 
 use crate::mqtt::ReceivedMessage;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JsonKind {
     Object,
     Array,
     String,
-    Number,
+    Integer,
+    Float,
     Boolean,
     Null,
+}
+
+impl JsonKind {
+    fn of(value: &Value) -> Self {
+        match value {
+            Value::Object(_) => Self::Object,
+            Value::Array(_) => Self::Array,
+            Value::String(_) => Self::String,
+            // Inspect the representation so large integers never pass through f64.
+            Value::Number(number) if number.to_string().contains(['.', 'e', 'E']) => Self::Float,
+            Value::Number(_) => Self::Integer,
+            Value::Bool(_) => Self::Boolean,
+            Value::Null => Self::Null,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Object => "object",
+            Self::Array => "array",
+            Self::String => "string",
+            Self::Integer => "int",
+            Self::Float => "float",
+            Self::Boolean => "bool",
+            Self::Null => "null",
+        }
+    }
+
+    pub fn is_container(self) -> bool {
+        matches!(self, Self::Object | Self::Array)
+    }
 }
 
 pub struct JsonRow {
@@ -62,8 +94,8 @@ impl JsonDocument {
         self.rows.clear();
     }
 
-    pub fn is_json(&self) -> bool {
-        self.value.is_some()
+    pub fn kind(&self) -> Option<JsonKind> {
+        self.value.as_ref().map(JsonKind::of)
     }
 
     pub fn copy_value(&self, path: &str) -> Option<String> {
@@ -154,13 +186,14 @@ fn append_rows(
 ) {
     let expandable = expandable(value);
     let collapsed = expandable && collapsed_paths.contains(path);
-    let (kind, text) = match value {
-        Value::Object(fields) => (JsonKind::Object, format!("{{{} fields}}", fields.len())),
-        Value::Array(items) => (JsonKind::Array, format!("[{} items]", items.len())),
-        Value::String(value) => (JsonKind::String, serde_json::to_string(value).unwrap()),
-        Value::Number(value) => (JsonKind::Number, value.to_string()),
-        Value::Bool(value) => (JsonKind::Boolean, value.to_string()),
-        Value::Null => (JsonKind::Null, "null".into()),
+    let kind = JsonKind::of(value);
+    let text = match value {
+        Value::Object(fields) => format!("{{{} fields}}", fields.len()),
+        Value::Array(items) => format!("[{} items]", items.len()),
+        Value::String(value) => serde_json::to_string(value).unwrap(),
+        Value::Number(value) => value.to_string(),
+        Value::Bool(value) => value.to_string(),
+        Value::Null => "null".into(),
     };
     rows.push(JsonRow {
         path: path.into(),
@@ -218,6 +251,29 @@ mod tests {
     }
 
     #[test]
+    fn distinguishes_integer_float_and_string_fields_without_losing_precision() {
+        let mut document = JsonDocument::default();
+        document.sync(0, 1, &message(r#"{"int":-42,"big":123456789012345678901234567890,"float":21.5,"exponent":1e100,"string":"42"}"#));
+        for (path, expected) in [
+            ("/int", JsonKind::Integer),
+            ("/big", JsonKind::Integer),
+            ("/float", JsonKind::Float),
+            ("/exponent", JsonKind::Float),
+            ("/string", JsonKind::String),
+        ] {
+            assert_eq!(
+                document
+                    .rows
+                    .iter()
+                    .find(|row| row.path == path)
+                    .unwrap()
+                    .kind,
+                expected
+            );
+        }
+    }
+
+    #[test]
     fn copies_preserve_large_numbers_and_field_order() {
         let mut document = JsonDocument::default();
         document.sync(
@@ -242,7 +298,7 @@ mod tests {
             1,
             &message(r#"{"devices":[{"name":"a","online":true},{"name":"b"}],"n":2}"#),
         );
-        assert!(document.is_json());
+        assert!(document.kind().is_some());
         assert!(
             document
                 .rows
@@ -304,17 +360,17 @@ mod tests {
     fn detection_rejects_malformed_and_truncated_json_but_accepts_scalars() {
         let mut document = JsonDocument::default();
         document.sync(0, 1, &message("not JSON"));
-        assert!(!document.is_json());
+        assert!(document.kind().is_none());
         let mut truncated = message("{}");
         truncated.original_size = 100;
         document.sync(0, 2, &truncated);
-        assert!(!document.is_json());
+        assert!(document.kind().is_none());
         for (index, value) in ["null", "true", "42", r#""hello""#, "[]", "{}"]
             .iter()
             .enumerate()
         {
             document.sync(0, index as u64 + 3, &message(value));
-            assert!(document.is_json());
+            assert!(document.kind().is_some());
             assert_eq!(document.rows.len(), 1);
             assert!(!document.rows[0].expandable);
         }

@@ -1,12 +1,12 @@
 use gpui::{Context, Pixels, div, prelude::*, px, rgb, uniform_list};
 
-use super::OxideMqtt;
+use super::MqttOxide;
 use gpui_component::ActiveTheme;
 
 pub(super) fn render(
     width: Pixels,
-    view: &OxideMqtt,
-    cx: &mut Context<OxideMqtt>,
+    view: &MqttOxide,
+    cx: &mut Context<MqttOxide>,
 ) -> impl IntoElement {
     let skipped = view.dropped_messages + view.topics.ignored_messages;
     div()

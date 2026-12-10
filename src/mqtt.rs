@@ -92,7 +92,7 @@ impl Session {
         let worker_state = state.clone();
         let worker_dropped = dropped.clone();
         std::thread::Builder::new()
-            .name("oxide-mqtt-network".into())
+            .name("mqttoxide-network".into())
             .spawn(move || {
                 let runtime = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()

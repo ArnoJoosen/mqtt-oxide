@@ -1,13 +1,12 @@
 use gpui::{Context, div, prelude::*, px, rgb, uniform_list};
 
-use super::OxideMqtt;
-use crate::json::JsonKind;
+use super::{MqttOxide, value_style::type_color};
 use gpui_component::{
     ActiveTheme, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants},
 };
 
-pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
+pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     div()
         .flex()
         .items_center()
@@ -71,7 +70,7 @@ pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Int
         }))
 }
 
-pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
+pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     uniform_list(
         format!("json-rows-{}", view.selected_topic.unwrap_or_default()),
         view.json.rows.len(),
@@ -81,13 +80,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                     let row = &this.json.rows[index];
                     let path = row.path.clone();
                     let copy_path = row.path.clone();
-                    let color = match row.kind {
-                        JsonKind::Object | JsonKind::Array => 0xa1a1aa,
-                        JsonKind::String => 0x86efac,
-                        JsonKind::Number => 0x93c5fd,
-                        JsonKind::Boolean => 0xc4b5fd,
-                        JsonKind::Null => 0xfca5a5,
-                    };
+                    let color = type_color(row.kind);
                     div()
                         .id(format!("json-node-{}", row.path))
                         .group("json-row")
@@ -142,9 +135,16 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                                         .flex_1()
                                         .min_w_0()
                                         .overflow_hidden()
-                                        .text_color(rgb(color))
+                                        .text_color(color)
                                         .child(row.text.clone()),
                                 ),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(color)
+                                .child(row.kind.label()),
                         )
                         .child(
                             div()

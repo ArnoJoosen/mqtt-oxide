@@ -1,8 +1,8 @@
-use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{prelude::*, px, size, App, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
 
 use crate::{
     profiles::ProfileCollection,
-    ui::{self, OxideMqtt},
+    ui::{self, MqttOxide},
 };
 
 pub fn run(profiles: ProfileCollection) {
@@ -23,13 +23,13 @@ pub fn run(profiles: ProfileCollection) {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
-                        title: Some("OxideMQTT".into()),
+                        title: Some("MQTT Oxide".into()),
                         ..Default::default()
                     }),
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let view = cx.new(|_| OxideMqtt::new(profiles));
+                    let view = cx.new(|_| MqttOxide::new(profiles));
                     cx.new(|cx| gpui_component::Root::new(view, window, cx))
                 },
             )

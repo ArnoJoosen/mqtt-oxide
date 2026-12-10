@@ -1,6 +1,7 @@
 mod app;
 mod json;
 mod mqtt;
+mod payload;
 mod profiles;
 mod storage;
 mod topics;

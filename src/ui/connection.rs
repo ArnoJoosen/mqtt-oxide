@@ -2,13 +2,13 @@ use std::time::{Duration, Instant};
 
 use gpui::Context;
 
-use super::OxideMqtt;
+use super::MqttOxide;
 use crate::{
     mqtt::{ConnectionState, Session},
     topics::TopicStore,
 };
 
-impl OxideMqtt {
+impl MqttOxide {
     pub(super) fn toggle_connection(&mut self, cx: &mut Context<Self>) {
         if self.connection_state.is_active() {
             self.disconnect(cx);

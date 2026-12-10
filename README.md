@@ -1,4 +1,4 @@
-# OxideMQTT
+# MqttOxide
 
 A desktop MQTT client built with Rust, GPUI, and gpui-component for exploring topics and inspecting messages.
 
@@ -10,6 +10,7 @@ Early development. Publishing and message history are not implemented yet.
 - Live topic tree with resizable panels; `$SYS` topics start collapsed.
 - Message inspector with payload size, QoS, retained status, and message counts.
 - Collapsible JSON objects and arrays, a raw view, and copy controls for payloads and individual values.
+- Integer, float, and string detection with value copy controls.
 - Text and hex payload views, with automatic reconnection after transient failures.
 
 ## Run
@@ -27,7 +28,7 @@ The client subscribes to `#` and `$SYS/#`. Topics appear as messages arrive, inc
 ## Profiles
 
 Profiles are stored in the OS configuration directory, normally
-`~/.config/oxide-mqtt/profiles.json` on Linux (respecting `XDG_CONFIG_HOME`).
+`~/.config/mqttoxide/profiles.json` on Linux (respecting `XDG_CONFIG_HOME`).
 
 **Passwords are currently stored in plain text in this file.**
 

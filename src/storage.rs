@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 use crate::profiles::ProfileCollection;
 
 fn profiles_path() -> Result<PathBuf> {
-    let dirs = ProjectDirs::from("", "", "oxide-mqtt")
+    let dirs = ProjectDirs::from("", "", "mqttoxide")
         .context("Could not locate the configuration directory")?;
     Ok(dirs.config_dir().join("profiles.json"))
 }

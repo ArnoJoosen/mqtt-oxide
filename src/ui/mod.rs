@@ -5,6 +5,7 @@ mod message_panel;
 mod profile_editor;
 mod splitter;
 mod topic_tree;
+mod value_style;
 
 use crate::{
     mqtt::{ConnectionState, Session},
@@ -22,7 +23,7 @@ pub fn init(cx: &mut gpui::App) {
     gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
 }
 
-pub struct OxideMqtt {
+pub struct MqttOxide {
     topic_tree_ratio: f32,
     profiles: ProfileCollection,
     menu_open: bool,
@@ -38,7 +39,7 @@ pub struct OxideMqtt {
     json: crate::json::JsonDocument,
 }
 
-impl OxideMqtt {
+impl MqttOxide {
     pub fn new(profiles: ProfileCollection) -> Self {
         Self {
             topic_tree_ratio: 0.28,
@@ -145,7 +146,7 @@ impl OxideMqtt {
     }
 }
 
-impl Render for OxideMqtt {
+impl Render for MqttOxide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         message_panel::prepare(self);
         let available_width = (window.viewport_size().width - px(6.0)).max(px(0.0));
