@@ -1,6 +1,7 @@
 use gpui::{Context, Pixels, div, prelude::*, px, rgb, uniform_list};
 
 use super::OxideMqtt;
+use gpui_component::ActiveTheme;
 
 pub(super) fn render(
     width: Pixels,
@@ -16,9 +17,9 @@ pub(super) fn render(
         .flex()
         .flex_col()
         .overflow_hidden()
-        .bg(rgb(0x202024))
+        .bg(cx.theme().sidebar)
         .border_r_1()
-        .border_color(rgb(0x303036))
+        .border_color(cx.theme().border)
         .child(
             div()
                 .flex()
@@ -26,12 +27,12 @@ pub(super) fn render(
                 .justify_between()
                 .p_4()
                 .border_b_1()
-                .border_color(rgb(0x303036))
+                .border_color(cx.theme().border)
                 .child("Topics")
                 .child(
                     div()
                         .text_sm()
-                        .text_color(rgb(0xa1a1aa))
+                        .text_color(cx.theme().muted_foreground)
                         .child(view.topics.topic_count.to_string()),
                 ),
         )
@@ -50,7 +51,7 @@ pub(super) fn render(
                         div()
                             .text_sm()
                             .text_center()
-                            .text_color(rgb(0xa1a1aa))
+                            .text_color(cx.theme().muted_foreground)
                             .child(if view.connection_state.is_active() {
                                 "Waiting for published or retained messages."
                             } else {
@@ -86,8 +87,12 @@ pub(super) fn render(
                                     .gap_1()
                                     .pl(px(8.0 + row.depth.min(12) as f32 * 14.0))
                                     .pr_2()
-                                    .bg(rgb(if selected { 0x1e3a5f } else { 0x202024 }))
-                                    .hover(|style| style.bg(rgb(0x303036)))
+                                    .bg(if selected {
+                                        cx.theme().accent
+                                    } else {
+                                        cx.theme().sidebar
+                                    })
+                                    .hover(|style| style.bg(cx.theme().muted))
                                     .cursor_pointer()
                                     .child(
                                         div()
@@ -122,7 +127,7 @@ pub(super) fn render(
                                     .children((count > 0).then(|| {
                                         div()
                                             .text_xs()
-                                            .text_color(rgb(0xa1a1aa))
+                                            .text_color(cx.theme().muted_foreground)
                                             .child(count.to_string())
                                     }))
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -145,9 +150,9 @@ pub(super) fn render(
             div()
                 .p_3()
                 .text_xs()
-                .text_color(rgb(0xa1a1aa))
+                .text_color(cx.theme().muted_foreground)
                 .border_t_1()
-                .border_color(rgb(0x303036))
+                .border_color(cx.theme().border)
                 .child(format!("{} messages", view.topics.message_count))
                 .children((skipped > 0).then(|| {
                     div()

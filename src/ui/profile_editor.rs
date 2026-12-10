@@ -1,7 +1,12 @@
 use gpui::{Context, Entity, EventEmitter, Focusable, Window, div, prelude::*, px, rgb};
 
-use super::{header::control, text_input::TextInput};
 use crate::profiles::ConnectionProfile;
+use gpui_component::{
+    ActiveTheme,
+    button::{Button, ButtonVariants},
+    checkbox::Checkbox,
+    input::{Enter, Escape, Input, InputContentType, InputState},
+};
 
 pub(super) enum ProfileEvent {
     Save(ConnectionProfile),
@@ -10,11 +15,11 @@ pub(super) enum ProfileEvent {
 
 pub(super) struct ProfileEditor {
     draft: ConnectionProfile,
-    name: Entity<TextInput>,
-    host: Entity<TextInput>,
-    port: Entity<TextInput>,
-    username: Entity<TextInput>,
-    password: Entity<TextInput>,
+    name: Entity<InputState>,
+    host: Entity<InputState>,
+    port: Entity<InputState>,
+    username: Entity<InputState>,
+    password: Entity<InputState>,
     error: Option<String>,
     editing: bool,
 }
@@ -22,15 +27,40 @@ pub(super) struct ProfileEditor {
 impl EventEmitter<ProfileEvent> for ProfileEditor {}
 
 impl ProfileEditor {
-    pub(super) fn new(profile: Option<ConnectionProfile>, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        profile: Option<ConnectionProfile>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let editing = profile.is_some();
         let draft = profile.unwrap_or_default();
         Self {
-            name: cx.new(|cx| TextInput::new(&draft.name, "e.g. Home broker", false, cx)),
-            host: cx.new(|cx| TextInput::new(&draft.host, "e.g. localhost", false, cx)),
-            port: cx.new(|cx| TextInput::new(&draft.port.to_string(), "1883", false, cx)),
-            username: cx.new(|cx| TextInput::new(&draft.username, "Optional", false, cx)),
-            password: cx.new(|cx| TextInput::new(&draft.password, "Optional", true, cx)),
+            name: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("e.g. Home broker")
+                    .default_value(draft.name.clone())
+            }),
+            host: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("e.g. localhost")
+                    .default_value(draft.host.clone())
+            }),
+            port: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("1883")
+                    .default_value(draft.port.to_string())
+            }),
+            username: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Optional")
+                    .default_value(draft.username.clone())
+            }),
+            password: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder("Optional")
+                    .default_value(draft.password.clone())
+                    .masked(true)
+            }),
             draft,
             error: None,
             editing,
@@ -61,8 +91,8 @@ impl ProfileEditor {
             host: self.host.read(cx).value().trim().into(),
             port,
             use_tls: self.draft.use_tls,
-            username: self.username.read(cx).value().into(),
-            password: self.password.read(cx).value().into(),
+            username: self.username.read(cx).value().to_string(),
+            password: self.password.read(cx).value().to_string(),
         };
         if let Err(error) = profile.validate() {
             self.set_error(error.to_string(), cx);
@@ -72,7 +102,7 @@ impl ProfileEditor {
     }
 }
 
-fn field(label: &'static str, input: &Entity<TextInput>) -> gpui::Div {
+fn field(label: &'static str, input: &Entity<InputState>) -> gpui::Div {
     div()
         .w_full()
         .min_w_0()
@@ -80,7 +110,9 @@ fn field(label: &'static str, input: &Entity<TextInput>) -> gpui::Div {
         .flex_col()
         .gap_1()
         .child(div().text_sm().text_color(rgb(0xd4d4d8)).child(label))
-        .child(input.clone())
+        .child(Input::new(input).when(label == "Password", |input| {
+            input.content_type(InputContentType::Password).mask_toggle()
+        }))
 }
 
 impl Render for ProfileEditor {
@@ -99,23 +131,18 @@ impl Render for ProfileEditor {
             .p_5()
             .rounded_lg()
             .border_1()
-            .border_color(rgb(0x3f3f46))
-            .bg(rgb(0x202024))
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
             .shadow_lg()
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "escape" => cx.emit(ProfileEvent::Cancel),
-                    "enter" => this.save(cx),
-                    "tab" => {
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
-                    }
-                    _ => return,
+            .tab_group()
+            .on_action(cx.listener(|this, _: &Enter, _, cx| this.save(cx)))
+            .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(ProfileEvent::Cancel)))
+            .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
+                // Buttons do not use the input key context, so also handle Escape here.
+                if event.keystroke.key == "escape" {
+                    cx.emit(ProfileEvent::Cancel);
+                    cx.stop_propagation();
                 }
-                cx.stop_propagation();
             }))
             .child(div().text_size(px(20.0)).child(if self.editing {
                 "Edit connection"
@@ -138,16 +165,11 @@ impl Render for ProfileEditor {
                     ),
             )
             .child(
-                control()
-                    .id("profile-tls")
-                    .cursor_pointer()
-                    .child(if self.draft.use_tls {
-                        "☑ Use TLS"
-                    } else {
-                        "☐ Use TLS"
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.draft.use_tls = !this.draft.use_tls;
+                Checkbox::new("profile-tls")
+                    .label("Use TLS")
+                    .checked(self.draft.use_tls)
+                    .on_change(cx.listener(|this, checked, _, cx| {
+                        this.draft.use_tls = *checked;
                         cx.notify();
                     })),
             )
@@ -179,18 +201,14 @@ impl Render for ProfileEditor {
                     .justify_end()
                     .gap_2()
                     .child(
-                        control()
-                            .id("cancel-profile")
-                            .cursor_pointer()
-                            .child("Cancel")
+                        Button::new("cancel-profile")
+                            .label("Cancel")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Cancel))),
                     )
                     .child(
-                        control()
-                            .id("save-profile")
-                            .cursor_pointer()
-                            .bg(rgb(0x1d4ed8))
-                            .child("Save profile")
+                        Button::new("save-profile")
+                            .primary()
+                            .label("Save profile")
                             .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
                     ),
             )

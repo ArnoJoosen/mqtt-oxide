@@ -1,6 +1,6 @@
 # OxideMQTT
 
-A desktop MQTT client built with Rust and GPUI for exploring topics and inspecting messages.
+A desktop MQTT client built with Rust, GPUI, and gpui-component for exploring topics and inspecting messages.
 
 Early development. Publishing and message history are not implemented yet.
 

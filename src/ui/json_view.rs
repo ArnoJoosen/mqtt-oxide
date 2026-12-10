@@ -1,7 +1,11 @@
 use gpui::{Context, div, prelude::*, px, rgb, uniform_list};
 
-use super::{OxideMqtt, header::control, icons};
+use super::OxideMqtt;
 use crate::json::JsonKind;
+use gpui_component::{
+    ActiveTheme, IconName, Selectable, Sizable,
+    button::{Button, ButtonVariants},
+};
 
 pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
     div()
@@ -12,7 +16,7 @@ pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Int
         .px_4()
         .py_2()
         .border_b_1()
-        .border_color(rgb(0x303036))
+        .border_color(cx.theme().border)
         .child(
             div()
                 .flex()
@@ -20,30 +24,20 @@ pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Int
                 .gap_2()
                 .child(div().text_xs().text_color(rgb(0x86efac)).child("JSON"))
                 .child(
-                    control()
-                        .id("json-tree-mode")
-                        .cursor_pointer()
-                        .bg(rgb(if !view.json.show_raw {
-                            0x1e3a5f
-                        } else {
-                            0x29292e
-                        }))
-                        .child("Tree")
+                    Button::new("json-tree-mode")
+                        .small()
+                        .label("Tree")
+                        .selected(!view.json.show_raw)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.json.show_raw = false;
                             cx.notify();
                         })),
                 )
                 .child(
-                    control()
-                        .id("json-raw-mode")
-                        .cursor_pointer()
-                        .bg(rgb(if view.json.show_raw {
-                            0x1e3a5f
-                        } else {
-                            0x29292e
-                        }))
-                        .child("Raw")
+                    Button::new("json-raw-mode")
+                        .small()
+                        .label("Raw")
+                        .selected(view.json.show_raw)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.json.show_raw = true;
                             cx.notify();
@@ -55,20 +49,20 @@ pub(super) fn toolbar(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Int
                 .flex()
                 .gap_2()
                 .child(
-                    control()
-                        .id("json-expand-all")
-                        .cursor_pointer()
-                        .child("Expand all")
+                    Button::new("json-expand-all")
+                        .small()
+                        .ghost()
+                        .label("Expand all")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.json.expand_all();
                             cx.notify();
                         })),
                 )
                 .child(
-                    control()
-                        .id("json-collapse-all")
-                        .cursor_pointer()
-                        .child("Collapse all")
+                    Button::new("json-collapse-all")
+                        .small()
+                        .ghost()
+                        .label("Collapse all")
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.json.collapse_all();
                             cx.notify();
@@ -109,7 +103,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         .overflow_hidden()
                         .when(row.expandable, |row| {
                             row.cursor_pointer()
-                                .hover(|style| style.bg(rgb(0x27272a)))
+                                .hover(|style| style.bg(cx.theme().muted))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.json.toggle(&path);
                                     cx.notify();
@@ -128,7 +122,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                                     div()
                                         .w(px(14.0))
                                         .flex_shrink_0()
-                                        .text_color(rgb(0xa1a1aa))
+                                        .text_color(cx.theme().muted_foreground)
                                         .child(if !row.expandable {
                                             " "
                                         } else if row.collapsed {
@@ -154,31 +148,25 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         )
                         .child(
                             div()
-                                .id(format!("copy-json-{}", row.path))
-                                .size(px(24.0))
                                 .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_md()
-                                .cursor_pointer()
-                                .text_color(rgb(0xd4d4d8))
                                 .invisible()
                                 .group_hover("json-row", |style| style.visible())
-                                .hover(|style| style.bg(rgb(0x3f3f46)))
-                                .aria_label(format!("Copy {}", row.key))
-                                .tooltip(|_, cx| {
-                                    cx.new(|_| icons::Tooltip("Copy value or section")).into()
-                                })
-                                .child(icons::copy())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    if let Some(text) = this.json.copy_value(&copy_path) {
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            text,
-                                        ));
-                                    }
-                                })),
+                                .child(
+                                    Button::new(format!("copy-json-{}", row.path))
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Copy)
+                                        .accessibility_label(format!("Copy {}", row.key))
+                                        .tooltip("Copy value or section")
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            if let Some(text) = this.json.copy_value(&copy_path) {
+                                                cx.write_to_clipboard(
+                                                    gpui::ClipboardItem::new_string(text),
+                                                );
+                                            }
+                                        })),
+                                ),
                         )
                 })
                 .collect::<Vec<_>>()

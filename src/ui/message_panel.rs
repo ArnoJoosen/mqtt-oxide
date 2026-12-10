@@ -1,7 +1,8 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 
-use super::{OxideMqtt, header::control, icons, json_view};
+use super::{OxideMqtt, json_view};
 use crate::mqtt::ReceivedMessage;
+use gpui_component::{ActiveTheme, Disableable, IconName, button::Button};
 
 pub(super) fn prepare(view: &mut OxideMqtt) {
     if let Some((index, node, message)) = view.selected_topic.and_then(|index| {
@@ -28,7 +29,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
         .flex()
         .flex_col()
         .overflow_hidden()
-        .bg(rgb(0x18181b))
+        .bg(cx.theme().background)
         .child(
             div()
                 .flex()
@@ -36,7 +37,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                 .gap_2()
                 .p_4()
                 .border_b_1()
-                .border_color(rgb(0x303036))
+                .border_color(cx.theme().border)
                 .child(
                     div()
                         .flex()
@@ -54,56 +55,54 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                             } else {
                                 "Copy hex"
                             };
-                            control()
-                                .id("copy-payload")
-                                .flex_shrink_0()
-                                .text_color(rgb(if can_copy { 0xd4d4d8 } else { 0x71717a }))
-                                .aria_label(label)
-                                .tooltip(move |_, cx| cx.new(|_| icons::Tooltip(label)).into())
-                                .child(icons::copy())
-                                .child(label)
-                                .when(can_copy, |button| {
-                                    button
-                                        .cursor_pointer()
-                                        .hover(|style| style.bg(rgb(0x3f3f46)))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            if let Some(message) = this
-                                                .selected_topic
-                                                .and_then(|index| this.topics.nodes.get(index))
-                                                .and_then(|node| node.latest.as_ref())
-                                            {
-                                                let text = if message.original_size == 0 {
-                                                    String::new()
-                                                } else {
-                                                    payload_preview(message)
-                                                };
-                                                cx.write_to_clipboard(
-                                                    gpui::ClipboardItem::new_string(text),
-                                                );
-                                            }
-                                        }))
-                                })
+                            Button::new("copy-payload")
+                                .icon(IconName::Copy)
+                                .label(label)
+                                .tooltip(label)
+                                .disabled(!can_copy)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(message) = this
+                                        .selected_topic
+                                        .and_then(|index| this.topics.nodes.get(index))
+                                        .and_then(|node| node.latest.as_ref())
+                                    {
+                                        let text = if message.original_size == 0 {
+                                            String::new()
+                                        } else {
+                                            payload_preview(message)
+                                        };
+                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                            text,
+                                        ));
+                                    }
+                                }))
                         })),
                 )
                 .child(
-                    div().text_sm().text_color(rgb(0xa1a1aa)).child(
-                        message
-                            .map(|message| message.topic.clone())
-                            .unwrap_or_else(|| "No topic selected".into()),
-                    ),
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            message
+                                .map(|message| message.topic.clone())
+                                .unwrap_or_else(|| "No topic selected".into()),
+                        ),
                 )
                 .children(message.map(|message| {
-                    div().text_xs().text_color(rgb(0xa1a1aa)).child(format!(
-                        "{} bytes · QoS {} · {} · {} received",
-                        message.original_size,
-                        message.qos,
-                        if message.retained {
-                            "Retained delivery"
-                        } else {
-                            "Live delivery"
-                        },
-                        selected.map_or(0, |node| node.messages),
-                    ))
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!(
+                            "{} bytes · QoS {} · {} · {} received",
+                            message.original_size,
+                            message.qos,
+                            if message.retained {
+                                "Retained delivery"
+                            } else {
+                                "Live delivery"
+                            },
+                            selected.map_or(0, |node| node.messages),
+                        ))
                 })),
         )
         .children(view.json.is_json().then(|| json_view::toolbar(view, cx)))
@@ -123,7 +122,7 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         div()
                             .text_sm()
                             .text_center()
-                            .text_color(rgb(0xa1a1aa))
+                            .text_color(cx.theme().muted_foreground)
                             .child("Select a topic from the tree to inspect its latest message."),
                     ),
             )

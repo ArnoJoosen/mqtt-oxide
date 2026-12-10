@@ -1,7 +1,11 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 
-use super::{OxideMqtt, icons};
+use super::OxideMqtt;
 use crate::mqtt::ConnectionState;
+use gpui_component::{
+    ActiveTheme, Disableable, IconName,
+    button::{Button, ButtonVariants},
+};
 
 pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoElement {
     let menu_open = view.menu_open;
@@ -30,9 +34,9 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
         .justify_between()
         .gap_4()
         .px_4()
-        .bg(rgb(0x202024))
+        .bg(cx.theme().sidebar)
         .border_b_1()
-        .border_color(rgb(0x303036))
+        .border_color(cx.theme().border)
         .child(
             div()
                 .flex()
@@ -43,20 +47,14 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                     div()
                         .relative()
                         .child(
-                            control()
-                                .id("profile-selector")
-                                .cursor_pointer()
+                            Button::new("profile-selector")
+                                .label(label)
+                                .icon(IconName::ChevronDown)
                                 .w(px(180.0))
-                                .justify_between()
-                                .child(div().min_w_0().overflow_hidden().child(label))
-                                .child("▾")
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.menu_open = !menu_open;
-                                        cx.notify();
-                                    }),
-                                ),
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.menu_open = !menu_open;
+                                    cx.notify();
+                                })),
                         )
                         .children(
                             view.menu_open
@@ -64,20 +62,18 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         ),
                 )
                 .child(
-                    control()
-                        .id("add-connection")
-                        .cursor_pointer()
-                        .child("+ Add connection")
+                    Button::new("add-connection")
+                        .icon(IconName::Plus)
+                        .label("Add connection")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_editor(None, window, cx);
                         })),
                 )
                 .children(selected.map(|profile| {
                     let id = profile.id;
-                    control()
-                        .id("edit-connection")
-                        .cursor_pointer()
-                        .child("Edit")
+                    Button::new("edit-connection")
+                        .ghost()
+                        .label("Edit")
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.open_editor(Some(id), window, cx);
                         }))
@@ -97,31 +93,22 @@ pub(super) fn render(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl Into
                         .child(
                             div()
                                 .text_sm()
-                                .text_color(rgb(0xa1a1aa))
+                                .text_color(cx.theme().muted_foreground)
                                 .child(view.connection_state.label()),
                         ),
                 )
                 .child(
-                    control()
-                        .id("toggle-connection")
-                        .text_color(rgb(if selected.is_some() || active {
-                            0xfafafa
-                        } else {
-                            0x71717a
-                        }))
-                        .child(if active {
+                    Button::new("toggle-connection")
+                        .when(!active, |button| button.primary())
+                        .disabled(selected.is_none() && !active)
+                        .label(if active {
                             "Disconnect"
                         } else if matches!(view.connection_state, ConnectionState::Failed(_)) {
                             "Retry"
                         } else {
                             "Connect"
                         })
-                        .when(selected.is_some() || active, |button| {
-                            button
-                                .cursor_pointer()
-                                .hover(|style| style.bg(rgb(0x3f3f46)))
-                                .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx)))
-                        }),
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
                 ),
         )
 }
@@ -142,8 +129,8 @@ fn profile_menu(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoEleme
         .gap_1()
         .rounded_md()
         .border_1()
-        .border_color(rgb(0x3f3f46))
-        .bg(rgb(0x27272a))
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
         .shadow_lg()
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
             this.menu_open = false;
@@ -153,7 +140,7 @@ fn profile_menu(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoEleme
             div()
                 .p_3()
                 .text_sm()
-                .text_color(rgb(0xa1a1aa))
+                .text_color(cx.theme().muted_foreground)
                 .child("No profiles yet. Add a connection to get started.")
         }))
         .children(view.profiles.profiles.iter().map(|profile| {
@@ -163,8 +150,8 @@ fn profile_menu(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoEleme
                 .id(id.to_string())
                 .p_2()
                 .rounded_md()
-                .bg(rgb(if selected { 0x3f3f46 } else { 0x27272a }))
-                .hover(|style| style.bg(rgb(0x3f3f46)))
+                .when(selected, |row| row.bg(cx.theme().accent))
+                .hover(|style| style.bg(cx.theme().accent))
                 .flex()
                 .items_center()
                 .gap_2()
@@ -179,44 +166,31 @@ fn profile_menu(view: &OxideMqtt, cx: &mut Context<OxideMqtt>) -> impl IntoEleme
                         .flex_col()
                         .gap_1()
                         .child(profile.name.clone())
-                        .child(div().text_xs().text_color(rgb(0xa1a1aa)).child(format!(
-                            "{}:{}{}",
-                            profile.host,
-                            profile.port,
-                            if profile.use_tls { " · TLS" } else { "" }
-                        )))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!(
+                                    "{}:{}{}",
+                                    profile.host,
+                                    profile.port,
+                                    if profile.use_tls { " · TLS" } else { "" }
+                                )),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.select_profile(id, cx);
                         })),
                 )
                 .child(
-                    control()
-                        .id(format!("delete-profile-{id}"))
-                        .flex_shrink_0()
-                        .cursor_pointer()
-                        .text_color(rgb(0xfca5a5))
-                        .hover(|style| style.bg(rgb(0x7f1d1d)))
-                        .aria_label("Delete profile")
-                        .tooltip(|_, cx| cx.new(|_| icons::Tooltip("Delete profile")).into())
-                        .child(icons::trash())
+                    Button::new(format!("delete-profile-{id}"))
+                        .ghost()
+                        .icon(gpui_kit_assets::IconName::Trash)
+                        .accessibility_label("Delete profile")
+                        .tooltip("Delete profile")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.delete_profile(id, cx);
                         })),
                 )
         }))
-}
-
-pub(super) fn control() -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(0x3f3f46))
-        .bg(rgb(0x29292e))
-        .text_sm()
 }

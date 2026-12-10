@@ -6,30 +6,35 @@ use crate::{
 };
 
 pub fn run(profiles: ProfileCollection) {
-    gpui_platform::application().run(move |cx: &mut App| {
-        ui::init(cx);
-        let bounds = Bounds::centered(None, size(px(900.0), px(600.0)), cx);
+    gpui_platform::application()
+        .with_assets(gpui_kit_assets::AllAssets)
+        .run(move |cx: &mut App| {
+            ui::init(cx);
+            let bounds = Bounds::centered(None, size(px(900.0), px(600.0)), cx);
 
-        cx.on_window_closed(|cx, _window_id| {
-            if cx.windows().is_empty() {
-                cx.quit();
-            }
-        })
-        .detach();
+            cx.on_window_closed(|cx, _window_id| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
 
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("OxideMQTT".into()),
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    titlebar: Some(TitlebarOptions {
+                        title: Some("OxideMQTT".into()),
+                        ..Default::default()
+                    }),
                     ..Default::default()
-                }),
-                ..Default::default()
-            },
-            move |_, cx| cx.new(|_| OxideMqtt::new(profiles)),
-        )
-        .detach_and_log_err(cx);
+                },
+                move |window, cx| {
+                    let view = cx.new(|_| OxideMqtt::new(profiles));
+                    cx.new(|cx| gpui_component::Root::new(view, window, cx))
+                },
+            )
+            .detach_and_log_err(cx);
 
-        cx.activate(true);
-    });
+            cx.activate(true);
+        });
 }

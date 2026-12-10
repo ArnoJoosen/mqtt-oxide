@@ -1,11 +1,9 @@
 mod connection;
 mod header;
-mod icons;
 mod json_view;
 mod message_panel;
 mod profile_editor;
 mod splitter;
-mod text_input;
 mod topic_tree;
 
 use crate::{
@@ -13,13 +11,15 @@ use crate::{
     topics::TopicStore,
 };
 use gpui::{Context, DragMoveEvent, Entity, Subscription, Window, div, prelude::*, px, rgb, rgba};
+use gpui_component::ActiveTheme;
 use uuid::Uuid;
 
 use crate::{profiles::ProfileCollection, storage};
 use profile_editor::{ProfileEditor, ProfileEvent};
 
 pub fn init(cx: &mut gpui::App) {
-    text_input::init(cx);
+    gpui_component::init(cx);
+    gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx);
 }
 
 pub struct OxideMqtt {
@@ -102,7 +102,7 @@ impl OxideMqtt {
                 .find(|profile| profile.id == id)
                 .cloned()
         });
-        let editor = cx.new(|cx| ProfileEditor::new(profile, cx));
+        let editor = cx.new(|cx| ProfileEditor::new(profile, window, cx));
         self.editor_subscription = Some(cx.subscribe(&editor, |this, editor, event, cx| {
             match event {
                 ProfileEvent::Cancel => {
@@ -156,8 +156,8 @@ impl Render for OxideMqtt {
             .size_full()
             .flex()
             .flex_col()
-            .bg(rgb(0x18181b))
-            .text_color(rgb(0xfafafa))
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
             .child(header::render(self, cx))
             .children(self.profile_error.as_ref().map(|message| {
                 div()
