@@ -1,0 +1,20 @@
+[package]
+name = "oxide-mqtt"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+async-channel = "2.5.0"
+directories = "6.0.0"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["arbitrary_precision", "preserve_order"] }
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
+unicode-segmentation = "1.14.0"
+uuid = { version = "1.29.3", features = ["v4", "serde"] }

@@ -1,0 +1,158 @@
+use gpui::{Context, Pixels, div, prelude::*, px, rgb, uniform_list};
+
+use super::OxideMqtt;
+
+pub(super) fn render(
+    width: Pixels,
+    view: &OxideMqtt,
+    cx: &mut Context<OxideMqtt>,
+) -> impl IntoElement {
+    let skipped = view.dropped_messages + view.topics.ignored_messages;
+    div()
+        .w(width)
+        .flex_shrink_0()
+        .h_full()
+        .min_h_0()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .bg(rgb(0x202024))
+        .border_r_1()
+        .border_color(rgb(0x303036))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .p_4()
+                .border_b_1()
+                .border_color(rgb(0x303036))
+                .child("Topics")
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(0xa1a1aa))
+                        .child(view.topics.topic_count.to_string()),
+                ),
+        )
+        .when(view.topics.rows.is_empty(), |panel| {
+            panel.child(
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_2()
+                    .p_4()
+                    .child("No topics yet")
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_center()
+                            .text_color(rgb(0xa1a1aa))
+                            .child(if view.connection_state.is_active() {
+                                "Waiting for published or retained messages."
+                            } else {
+                                "Connect to a broker to explore its topics."
+                            }),
+                    ),
+            )
+        })
+        .when(!view.topics.rows.is_empty(), |panel| {
+            panel.child(
+                uniform_list(
+                    "topic-rows",
+                    view.topics.rows.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        range
+                            .map(|index| {
+                                let row = this.topics.rows[index];
+                                let node = &this.topics.nodes[row.node];
+                                let has_children = !node.children.is_empty();
+                                let selected = this.selected_topic == Some(row.node);
+                                let label = if node.label.is_empty() {
+                                    "(empty level)".into()
+                                } else {
+                                    node.label.clone()
+                                };
+                                let count = node.messages;
+                                div()
+                                    .id(row.node)
+                                    .h(px(30.0))
+                                    .w_full()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .pl(px(8.0 + row.depth.min(12) as f32 * 14.0))
+                                    .pr_2()
+                                    .bg(rgb(if selected { 0x1e3a5f } else { 0x202024 }))
+                                    .hover(|style| style.bg(rgb(0x303036)))
+                                    .cursor_pointer()
+                                    .child(
+                                        div()
+                                            .id(("toggle-topic", row.node))
+                                            .w(px(16.0))
+                                            .flex_shrink_0()
+                                            .child(if !has_children {
+                                                " "
+                                            } else if this.topics.is_collapsed(row.node) {
+                                                "▸"
+                                            } else {
+                                                "▾"
+                                            })
+                                            .when(has_children, |arrow| {
+                                                arrow.on_click(cx.listener(
+                                                    move |this, _, _, cx| {
+                                                        cx.stop_propagation();
+                                                        this.topics.toggle(row.node);
+                                                        cx.notify();
+                                                    },
+                                                ))
+                                            }),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_sm()
+                                            .child(label),
+                                    )
+                                    .children((count > 0).then(|| {
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(0xa1a1aa))
+                                            .child(count.to_string())
+                                    }))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.topics.nodes[row.node].latest.is_some() {
+                                            this.selected_topic = Some(row.node);
+                                        } else {
+                                            this.topics.toggle(row.node);
+                                        }
+                                        cx.notify();
+                                    }))
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .flex_1()
+                .min_h_0(),
+            )
+        })
+        .child(
+            div()
+                .p_3()
+                .text_xs()
+                .text_color(rgb(0xa1a1aa))
+                .border_t_1()
+                .border_color(rgb(0x303036))
+                .child(format!("{} messages", view.topics.message_count))
+                .children((skipped > 0).then(|| {
+                    div()
+                        .text_color(rgb(0xfbbf24))
+                        .child(format!("{skipped} skipped (queue or topic limits)"))
+                })),
+        )
+}

@@ -1,0 +1,174 @@
+use std::{
+    fs,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, Result};
+use directories::ProjectDirs;
+use tempfile::NamedTempFile;
+
+use crate::profiles::ProfileCollection;
+
+fn profiles_path() -> Result<PathBuf> {
+    let dirs = ProjectDirs::from("", "", "oxide-mqtt")
+        .context("Could not locate the configuration directory")?;
+    Ok(dirs.config_dir().join("profiles.json"))
+}
+
+pub fn load_profiles() -> Result<ProfileCollection> {
+    load_from(&profiles_path()?)
+}
+
+fn load_from(path: &Path) -> Result<ProfileCollection> {
+    let contents = match fs::read(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(ProfileCollection::default());
+        }
+        Err(error) => {
+            return Err(error).with_context(|| format!("Could not read {}", path.display()));
+        }
+    };
+    let collection: ProfileCollection = serde_json::from_slice(&contents)
+        .with_context(|| format!("Invalid profile file: {}", path.display()))?;
+    collection
+        .validate()
+        .with_context(|| format!("Invalid profile file: {}", path.display()))?;
+    Ok(collection)
+}
+
+pub fn save_profiles(collection: &ProfileCollection) -> Result<()> {
+    save_to(&profiles_path()?, collection)
+}
+
+fn save_to(path: &Path, collection: &ProfileCollection) -> Result<()> {
+    collection.validate()?;
+    let directory = path.parent().context("Invalid configuration path")?;
+    fs::create_dir_all(directory).context("Could not create the configuration directory")?;
+    let mut temporary = NamedTempFile::new_in(directory)?;
+    serde_json::to_writer_pretty(&mut temporary, collection)?;
+    temporary.write_all(b"\n")?;
+    temporary.as_file().sync_all()?;
+    temporary
+        .persist(path)
+        .with_context(|| format!("Could not save {}", path.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::ConnectionProfile;
+
+    #[test]
+    fn profile_and_selection_survive_restart_and_edits() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("profiles.json");
+        let profile = ConnectionProfile {
+            name: "Home".into(),
+            username: "arno".into(),
+            password: "test-only-password".into(),
+            ..Default::default()
+        };
+        let id = profile.id;
+        let mut collection = ProfileCollection {
+            profiles: vec![profile],
+            selected_profile_id: Some(id),
+            ..Default::default()
+        };
+        save_to(&path, &collection)?;
+        let loaded = load_from(&path)?;
+        assert_eq!(loaded.selected_profile_id, Some(id));
+        assert_eq!(loaded.profiles[0].password, "test-only-password");
+        collection.profiles[0].name = "Home edited".into();
+        save_to(&path, &collection)?;
+        let loaded = load_from(&path)?;
+        assert_eq!(loaded.profiles.len(), 1);
+        assert_eq!(loaded.profiles[0].name, "Home edited");
+        assert_eq!(loaded.profiles[0].id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_file_is_empty_but_invalid_files_are_errors() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("profiles.json");
+        assert!(load_from(&path)?.profiles.is_empty());
+        for content in ["{broken json", r#"{"version":99,"profiles":[]}"#] {
+            fs::write(&path, content)?;
+            assert!(load_from(&path).is_err());
+            assert_eq!(fs::read_to_string(&path)?, content);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn older_profiles_without_optional_fields_still_load() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("profiles.json");
+        fs::write(
+            &path,
+            r#"{"version":1,"profiles":[{
+            "id":"e7d1145c-527d-4c15-8701-f6a1a8734c10",
+            "name":"Old profile","host":"localhost","port":1883,"use_tls":false
+        }]}"#,
+        )?;
+        let loaded = load_from(&path)?;
+        assert_eq!(loaded.profiles[0].username, "");
+        assert_eq!(loaded.profiles[0].password, "");
+        assert!(loaded.selected_profile_id.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_profiles_persists_and_clears_only_the_deleted_selection() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("profiles.json");
+        let first = ConnectionProfile {
+            name: "First".into(),
+            ..Default::default()
+        };
+        let second = ConnectionProfile {
+            name: "Second".into(),
+            ..Default::default()
+        };
+        let first_id = first.id;
+        let second_id = second.id;
+        let mut collection = ProfileCollection {
+            profiles: vec![first, second],
+            selected_profile_id: Some(first_id),
+            ..Default::default()
+        };
+        save_to(&path, &collection)?;
+
+        assert!(collection.remove_profile(second_id));
+        save_to(&path, &collection)?;
+        let mut loaded = load_from(&path)?;
+        assert_eq!(loaded.profiles.len(), 1);
+        assert_eq!(loaded.selected_profile_id, Some(first_id));
+
+        assert!(loaded.remove_profile(first_id));
+        save_to(&path, &loaded)?;
+        let mut empty = load_from(&path)?;
+        assert!(empty.profiles.is_empty());
+        assert!(empty.selected_profile_id.is_none());
+        assert!(!empty.remove_profile(first_id));
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_save_preserves_previous_file() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("profiles.json");
+        save_to(&path, &ProfileCollection::default())?;
+        let before = fs::read(&path)?;
+        let invalid = ProfileCollection {
+            profiles: vec![ConnectionProfile::default()],
+            ..Default::default()
+        };
+        assert!(save_to(&path, &invalid).is_err());
+        assert_eq!(fs::read(&path)?, before);
+        Ok(())
+    }
+}
