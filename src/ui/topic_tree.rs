@@ -1,7 +1,10 @@
 use gpui::{Context, Pixels, div, prelude::*, px, rgb, uniform_list};
 
 use super::MqttOxide;
-use gpui_component::ActiveTheme;
+use gpui_component::{
+    ActiveTheme, IconName, Sizable,
+    button::{Button, ButtonVariants},
+};
 
 pub(super) fn render(
     width: Pixels,
@@ -80,12 +83,13 @@ pub(super) fn render(
                                 let count = node.messages;
                                 div()
                                     .id(row.node)
+                                    .group("topic-row")
                                     .h(px(30.0))
                                     .w_full()
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .pl(px(8.0 + row.depth.min(12) as f32 * 14.0))
+                                    .pl_2()
                                     .pr_2()
                                     .bg(if selected {
                                         cx.theme().accent
@@ -96,33 +100,47 @@ pub(super) fn render(
                                     .cursor_pointer()
                                     .child(
                                         div()
-                                            .id(("toggle-topic", row.node))
-                                            .w(px(16.0))
-                                            .flex_shrink_0()
-                                            .child(if !has_children {
-                                                " "
-                                            } else if this.topics.is_collapsed(row.node) {
-                                                "▸"
-                                            } else {
-                                                "▾"
-                                            })
-                                            .when(has_children, |arrow| {
-                                                arrow.on_click(cx.listener(
-                                                    move |this, _, _, cx| {
-                                                        cx.stop_propagation();
-                                                        this.topics.toggle(row.node);
-                                                        cx.notify();
-                                                    },
-                                                ))
-                                            }),
-                                    )
-                                    .child(
-                                        div()
                                             .flex_1()
                                             .min_w_0()
                                             .overflow_hidden()
-                                            .text_sm()
-                                            .child(label),
+                                            .flex()
+                                            .items_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .w(px(row.depth.min(12) as f32 * 14.0))
+                                                    .flex_shrink_0(),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id(("toggle-topic", row.node))
+                                                    .w(px(16.0))
+                                                    .flex_shrink_0()
+                                                    .child(if !has_children {
+                                                        " "
+                                                    } else if this.topics.is_collapsed(row.node) {
+                                                        "▸"
+                                                    } else {
+                                                        "▾"
+                                                    })
+                                                    .when(has_children, |arrow| {
+                                                        arrow.on_click(cx.listener(
+                                                            move |this, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                this.topics.toggle(row.node);
+                                                                cx.notify();
+                                                            },
+                                                        ))
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .overflow_hidden()
+                                                    .text_sm()
+                                                    .child(label),
+                                            ),
                                     )
                                     .children((count > 0).then(|| {
                                         div()
@@ -130,6 +148,34 @@ pub(super) fn render(
                                             .text_color(cx.theme().muted_foreground)
                                             .child(count.to_string())
                                     }))
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .invisible()
+                                            .group_hover("topic-row", |style| style.visible())
+                                            .child(
+                                                Button::new(("copy-topic", row.node))
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .icon(IconName::Copy)
+                                                    .accessibility_label("Copy topic path")
+                                                    .tooltip("Copy topic path")
+                                                    .on_click(cx.listener(
+                                                        move |this, _, _, cx| {
+                                                            cx.stop_propagation();
+                                                            if let Some(path) =
+                                                                this.topics.topic_path(row.node)
+                                                            {
+                                                                cx.write_to_clipboard(
+                                                                    gpui::ClipboardItem::new_string(
+                                                                        path,
+                                                                    ),
+                                                                );
+                                                            }
+                                                        },
+                                                    )),
+                                            ),
+                                    )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if this.topics.nodes[row.node].latest.is_some() {
                                             this.selected_topic = Some(row.node);

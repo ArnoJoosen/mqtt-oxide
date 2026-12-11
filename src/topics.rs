@@ -8,6 +8,7 @@ const TOPIC_NAME_BUDGET: usize = 16 * 1024 * 1024;
 const PAYLOAD_BUDGET: usize = 32 * 1024 * 1024;
 
 pub struct TopicNode {
+    parent: Option<usize>,
     pub label: String,
     pub topic: Option<String>,
     pub children: BTreeMap<String, usize>,
@@ -91,6 +92,7 @@ impl TopicStore {
             let index = existing.unwrap_or_else(|| {
                 let index = self.nodes.len();
                 self.nodes.push(TopicNode {
+                    parent,
                     label: label.into(),
                     topic: None,
                     children: BTreeMap::new(),
@@ -131,6 +133,18 @@ impl TopicStore {
         self.payload_bytes += message.payload.len();
         node.latest = Some(message);
         node.messages += 1;
+    }
+
+    pub fn topic_path(&self, index: usize) -> Option<String> {
+        let mut parts = Vec::new();
+        let mut current = Some(index);
+        while let Some(index) = current {
+            let node = self.nodes.get(index)?;
+            parts.push(node.label.as_str());
+            current = node.parent;
+        }
+        parts.reverse();
+        Some(parts.join("/"))
     }
 
     pub fn rebuild_rows(&mut self) {
@@ -178,6 +192,37 @@ mod tests {
             qos: 1,
             retained: true,
         }
+    }
+
+    #[test]
+    fn full_paths_include_unpublished_branches_and_preserve_empty_levels() {
+        let mut store = TopicStore::default();
+        for topic in [
+            "home/kitchen/temperature",
+            "a//b",
+            "/",
+            "$SYS/broker/uptime",
+        ] {
+            store.ingest(message(topic, "value"));
+        }
+        for (index, node) in store.nodes.iter().enumerate() {
+            if let Some(topic) = node.topic.as_deref() {
+                assert_eq!(store.topic_path(index).as_deref(), Some(topic));
+            }
+        }
+        let kitchen = store
+            .nodes
+            .iter()
+            .position(|node| node.label == "kitchen")
+            .unwrap();
+        assert!(store.nodes[kitchen].topic.is_none());
+        assert_eq!(store.topic_path(kitchen).as_deref(), Some("home/kitchen"));
+        let paths: Vec<_> = (0..store.nodes.len())
+            .map(|index| store.topic_path(index).unwrap())
+            .collect();
+        assert!(paths.iter().any(|path| path == "a/"));
+        assert!(paths.iter().any(|path| path == "$SYS/broker"));
+        assert!(store.topic_path(usize::MAX).is_none());
     }
 
     #[test]
