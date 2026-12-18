@@ -1,14 +1,15 @@
-use gpui::{Hsla, rgb};
+use gpui::Hsla;
+use gpui_component::Theme;
 
 use crate::json::JsonKind;
 
-pub(super) fn type_color(kind: JsonKind) -> Hsla {
-    rgb(match kind {
-        JsonKind::Object | JsonKind::Array => 0xa1a1aa,
-        JsonKind::String => 0x86efac,
-        JsonKind::Integer | JsonKind::Float => 0x93c5fd,
-        JsonKind::Boolean => 0xc4b5fd,
-        JsonKind::Null => 0xfca5a5,
-    })
-    .into()
+/// Colour for a JSON value type, taken from the active theme so it works in light and dark.
+pub(super) fn type_color(kind: JsonKind, theme: &Theme) -> Hsla {
+    match kind {
+        JsonKind::Object | JsonKind::Array => theme.muted_foreground,
+        JsonKind::String => theme.green,
+        JsonKind::Integer | JsonKind::Float => theme.blue,
+        JsonKind::Boolean => theme.magenta,
+        JsonKind::Null => theme.red,
+    }
 }

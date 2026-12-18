@@ -1,32 +1,37 @@
-use gpui::{Context, div, prelude::*, px, rgb};
+use gpui::{Context, div, prelude::*};
 
-use super::{MqttOxide, json_view, value_style::type_color};
+use super::{MqttOxide, json_view, scale::rem, value_style::type_color};
 use crate::payload::{self, is_scalar, scalar_value, text_preview};
 use gpui_component::{
     ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants},
+    scroll::ScrollableElement,
 };
 
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let selected = view
+        .active()
         .explorer
         .selected
-        .and_then(|index| view.explorer.topics.nodes.get(index));
+        .and_then(|index| view.active().explorer.topics.nodes.get(index));
     let message = selected.and_then(|node| node.latest.as_ref());
     let container = view
+        .active()
         .inspector
         .json
         .kind()
         .is_some_and(|kind| kind.is_container());
-    let structured = container && !view.inspector.json.show_raw;
+    let structured = container && !view.active().inspector.json.show_raw;
     let scalar_color = message
-        .filter(|message| is_scalar(message, &view.inspector.json))
+        .filter(|message| is_scalar(message, &view.active().inspector.json))
         .map(|_| {
             type_color(
-                view.inspector
+                view.active()
+                    .inspector
                     .json
                     .kind()
                     .unwrap_or(crate::json::JsonKind::String),
+                cx.theme(),
             )
         });
 
@@ -52,7 +57,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_size(px(18.0)).child("Message inspector"))
+                        .child(div().text_size(rem(18.0)).child("Message inspector"))
                         .children(message.map(|message| {
                             let can_copy =
                                 message.original_size == 0 || !message.payload.is_empty();
@@ -73,9 +78,12 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .disabled(!can_copy)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(message) = this
+                                        .active()
                                         .explorer
                                         .selected
-                                        .and_then(|index| this.explorer.topics.nodes.get(index))
+                                        .and_then(|index| {
+                                            this.active().explorer.topics.nodes.get(index)
+                                        })
                                         .and_then(|node| node.latest.as_ref())
                                     {
                                         let text = if message.original_size == 0 {
@@ -136,10 +144,10 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .child(
                             div()
                                 .text_color(scalar_color.unwrap_or(cx.theme().muted_foreground))
-                                .child(payload::type_label(message, &view.inspector.json)),
+                                .child(payload::type_label(message, &view.active().inspector.json)),
                         ),
                 )
-                .children(is_scalar(message, &view.inspector.json).then(|| {
+                .children(is_scalar(message, &view.active().inspector.json).then(|| {
                     Button::new("copy-scalar-value")
                         .ghost()
                         .xsmall()
@@ -148,13 +156,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .tooltip("Copy the value; strings are copied without JSON quotes")
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(message) = this
+                                .active()
                                 .explorer
                                 .selected
-                                .and_then(|index| this.explorer.topics.nodes.get(index))
+                                .and_then(|index| this.active().explorer.topics.nodes.get(index))
                                 .and_then(|node| node.latest.as_ref())
                             {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    scalar_value(message, &this.inspector.json),
+                                    scalar_value(message, &this.active().inspector.json),
                                 ));
                             }
                         }))
@@ -172,7 +181,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     .justify_center()
                     .gap_2()
                     .p_6()
-                    .child(div().text_size(px(22.0)).child("Your messages, in detail"))
+                    .child(div().text_size(rem(22.0)).child("Your messages, in detail"))
                     .child(
                         div()
                             .text_sm()
@@ -187,17 +196,17 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
             div()
                 .id(format!(
                     "message-payload-{}",
-                    view.explorer.selected.unwrap_or_default()
+                    view.active().explorer.selected.unwrap_or_default()
                 ))
                 .flex_1()
                 .min_h_0()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
                 .p_4()
                 .children((message.payload.len() < message.original_size).then(|| {
                     div()
                         .mb_3()
                         .text_sm()
-                        .text_color(rgb(0xfbbf24))
+                        .text_color(cx.theme().warning)
                         .child(format!(
                             "Preview limited to {} of {} bytes.",
                             message.payload.len(),
@@ -205,8 +214,8 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         ))
                 }))
                 .child(div().font_family("monospace").text_sm().child(
-                    if is_scalar(message, &view.inspector.json) {
-                        scalar_value(message, &view.inspector.json)
+                    if is_scalar(message, &view.active().inspector.json) {
+                        scalar_value(message, &view.active().inspector.json)
                     } else {
                         payload::preview(message)
                     },

@@ -1,16 +1,22 @@
-use gpui::{EmptyView, div, prelude::*, px, rgb};
+use gpui::{App, EmptyView, div, prelude::*};
+use gpui_component::ActiveTheme;
+
+use super::scale::rem;
 
 // Identifies a topic-panel resize gesture.
 pub(super) struct ResizeTopicTree;
 
-pub(super) fn render() -> impl IntoElement {
+/// Width of the drag handle, at 100% UI scale.
+pub(super) const WIDTH: f32 = 7.0;
+
+pub(super) fn render(cx: &App) -> impl IntoElement {
     div()
         .id("topic-tree-splitter")
-        .w(px(7.0))
+        .w(rem(WIDTH))
         .h_full()
         .flex_shrink_0()
         .cursor_col_resize()
-        .bg(rgb(0x18181b))
-        .hover(|style| style.bg(rgb(0x52525b)))
+        .bg(cx.theme().border)
+        .hover(|style| style.bg(cx.theme().drag_border))
         .on_drag(ResizeTopicTree, |_, _, _, cx| cx.new(|_| EmptyView))
 }

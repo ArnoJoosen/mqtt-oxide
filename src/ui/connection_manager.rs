@@ -1,0 +1,220 @@
+//! Pop-up for managing all saved connections: search, open, edit, delete and create.
+
+use gpui::{Context, div, prelude::*, relative};
+use gpui_component::{
+    ActiveTheme, IconName, Sizable,
+    button::{Button, ButtonVariants},
+    input::Input,
+    scroll::ScrollableElement,
+};
+
+use super::{MqttOxide, scale::rem};
+
+pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
+    let profiles = view.visible_profiles(cx, true);
+    let total = view.profiles.profiles.len();
+    let summary = if total == 0 {
+        "No saved connections yet.".to_owned()
+    } else if profiles.len() == total {
+        format!("{total} saved")
+    } else {
+        format!("{} of {total} shown", profiles.len())
+    };
+
+    div()
+        .id("connection-manager-backdrop")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .items_start()
+        .justify_center()
+        .pt(rem(56.0))
+        .px_4()
+        .bg(gpui::rgba(0x000000a0))
+        .child(
+            div()
+                .id("connection-manager")
+                .w(relative(0.9))
+                .max_w(rem(460.0))
+                .max_h(relative(0.85))
+                .flex()
+                .flex_col()
+                .gap_3()
+                .p_4()
+                .rounded_lg()
+                .border_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().popover)
+                .shadow_lg()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().text_size(rem(18.0)).child("Connections"))
+                        .child(
+                            Button::new("close-connection-manager")
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Close)
+                                .accessibility_label("Close")
+                                .tooltip("Close")
+                                .on_click(cx.listener(|this, _, _, cx| this.close_manager(cx))),
+                        ),
+                )
+                .child(Input::new(&view.profile_filter).small().cleanable(true))
+                .child(
+                    div()
+                        .id("connection-manager-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .children((profiles.is_empty() && total > 0).then(|| {
+                            div()
+                                .p_2()
+                                .text_sm()
+                                .text_color(cx.theme().muted_foreground)
+                                .child("No matching connections.")
+                        }))
+                        .children(profiles.into_iter().map(|profile| {
+                            let id = profile.id;
+                            let open = view
+                                .tabs
+                                .iter()
+                                .any(|tab| tab.workspace.profile_id == Some(id));
+                            let confirming = view.pending_delete == Some(id);
+                            div()
+                                .id(format!("manage-{id}"))
+                                .px_2()
+                                .py_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(cx.theme().border)
+                                .hover(|style| style.bg(cx.theme().accent))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id(format!("manage-open-{id}"))
+                                        .flex_1()
+                                        .min_w_0()
+                                        .cursor_pointer()
+                                        .flex()
+                                        .flex_col()
+                                        .text_sm()
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .child(profile.name.clone())
+                                                .children(open.then(|| {
+                                                    div()
+                                                        .text_size(rem(10.0))
+                                                        .text_color(cx.theme().success)
+                                                        .child("open")
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(format!(
+                                                    "{}:{}{}",
+                                                    profile.host,
+                                                    profile.port,
+                                                    if profile.use_tls { " · TLS" } else { "" }
+                                                )),
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.open_tab(id, cx);
+                                        })),
+                                )
+                                .children(confirming.then(|| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            Button::new(format!("confirm-delete-{id}"))
+                                                .xsmall()
+                                                .danger()
+                                                .label("Delete")
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.pending_delete = None;
+                                                    this.delete_profile(id, cx);
+                                                })),
+                                        )
+                                        .child(
+                                            Button::new(format!("cancel-delete-{id}"))
+                                                .xsmall()
+                                                .ghost()
+                                                .label("Cancel")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.pending_delete = None;
+                                                    cx.notify();
+                                                })),
+                                        )
+                                }))
+                                .children((!confirming).then(|| {
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .child(
+                                            Button::new(format!("manage-edit-{id}"))
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(gpui_kit_assets::IconName::Settings2)
+                                                .accessibility_label("Edit connection")
+                                                .tooltip("Edit connection")
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_editor(Some(id), window, cx);
+                                                    },
+                                                )),
+                                        )
+                                        .child(
+                                            Button::new(format!("manage-delete-{id}"))
+                                                .ghost()
+                                                .xsmall()
+                                                .icon(gpui_kit_assets::IconName::Trash)
+                                                .accessibility_label("Delete connection")
+                                                .tooltip("Delete connection")
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.pending_delete = Some(id);
+                                                    cx.notify();
+                                                })),
+                                        )
+                                }))
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(summary),
+                        )
+                        .child(
+                            Button::new("manager-new-connection")
+                                .small()
+                                .primary()
+                                .icon(IconName::Plus)
+                                .label("New connection")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_editor(None, window, cx);
+                                })),
+                        ),
+                ),
+        )
+}

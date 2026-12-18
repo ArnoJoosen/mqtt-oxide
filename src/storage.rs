@@ -8,12 +8,50 @@ use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use tempfile::NamedTempFile;
 
-use crate::model::ProfileCollection;
+use serde::Serialize;
 
-fn profiles_path() -> Result<PathBuf> {
+use crate::model::{ProfileCollection, Settings};
+
+/// Per-user configuration directory (`%APPDATA%` on Windows, `~/Library/Application Support`
+/// on macOS, `$XDG_CONFIG_HOME` on Linux).
+pub fn config_dir() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("", "", "mqttoxide")
         .context("Could not locate the configuration directory")?;
-    Ok(dirs.config_dir().join("profiles.json"))
+    Ok(dirs.config_dir().to_path_buf())
+}
+
+/// Folder where users can drop extra theme files.
+pub fn themes_dir() -> Result<PathBuf> {
+    Ok(config_dir()?.join("themes"))
+}
+
+fn profiles_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("profiles.json"))
+}
+
+fn settings_path() -> Result<PathBuf> {
+    Ok(config_dir()?.join("settings.json"))
+}
+
+/// Loads UI settings. A missing or unreadable file gives the defaults, because settings
+/// are not worth refusing to start for; the file is only replaced on the next save.
+pub fn load_settings() -> Settings {
+    settings_path()
+        .and_then(|path| load_settings_from(&path))
+        .unwrap_or_default()
+}
+
+fn load_settings_from(path: &Path) -> Result<Settings> {
+    match fs::read(path) {
+        Ok(contents) => serde_json::from_slice(&contents)
+            .with_context(|| format!("Invalid settings file: {}", path.display())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+        Err(error) => Err(error).with_context(|| format!("Could not read {}", path.display())),
+    }
+}
+
+pub fn save_settings(settings: &Settings) -> Result<()> {
+    write_json_atomic(&settings_path()?, settings)
 }
 
 pub fn load_profiles() -> Result<ProfileCollection> {
@@ -44,10 +82,16 @@ pub fn save_profiles(collection: &ProfileCollection) -> Result<()> {
 
 fn save_to(path: &Path, collection: &ProfileCollection) -> Result<()> {
     collection.validate()?;
+    write_json_atomic(path, collection)
+}
+
+/// Writes through a temporary file and replaces the target, so a crash never leaves
+/// a half-written file behind.
+fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<()> {
     let directory = path.parent().context("Invalid configuration path")?;
     fs::create_dir_all(directory).context("Could not create the configuration directory")?;
     let mut temporary = NamedTempFile::new_in(directory)?;
-    serde_json::to_writer_pretty(&mut temporary, collection)?;
+    serde_json::to_writer_pretty(&mut temporary, value)?;
     temporary.write_all(b"\n")?;
     temporary.as_file().sync_all()?;
     temporary
@@ -87,6 +131,26 @@ mod tests {
         assert_eq!(loaded.profiles.len(), 1);
         assert_eq!(loaded.profiles[0].name, "Home edited");
         assert_eq!(loaded.profiles[0].id, id);
+        Ok(())
+    }
+
+    #[test]
+    fn settings_round_trip_and_bad_files_fall_back_to_defaults() -> Result<()> {
+        use crate::model::Appearance;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("settings.json");
+        assert_eq!(load_settings_from(&path)?.appearance, Appearance::System);
+        let settings = Settings {
+            appearance: Appearance::Dark,
+            dark_theme: Some("Nord".into()),
+            ..Default::default()
+        };
+        write_json_atomic(&path, &settings)?;
+        let loaded = load_settings_from(&path)?;
+        assert_eq!(loaded.appearance, Appearance::Dark);
+        assert_eq!(loaded.dark_theme.as_deref(), Some("Nord"));
+        fs::write(&path, "{broken")?;
+        assert!(load_settings_from(&path).is_err());
         Ok(())
     }
 

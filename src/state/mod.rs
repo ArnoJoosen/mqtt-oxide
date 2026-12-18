@@ -3,7 +3,9 @@
 mod connection;
 mod explorer;
 mod inspector;
+mod workspace;
 
 pub use connection::ConnectionController;
 pub use explorer::ExplorerState;
 pub use inspector::InspectorState;
+pub use workspace::Workspace;

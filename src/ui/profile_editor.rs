@@ -1,8 +1,10 @@
-use gpui::{Context, Entity, EventEmitter, Focusable, Window, div, prelude::*, px, rgb};
+use gpui::{App, Context, Entity, EventEmitter, Focusable, Window, div, prelude::*};
+
+use super::scale::rem;
 
 use crate::model::ConnectionProfile;
 use gpui_component::{
-    ActiveTheme,
+    ActiveTheme, Sizable,
     button::{Button, ButtonVariants},
     checkbox::Checkbox,
     input::{Enter, Escape, Input, InputContentType, InputState},
@@ -102,14 +104,19 @@ impl ProfileEditor {
     }
 }
 
-fn field(label: &'static str, input: &Entity<InputState>) -> gpui::Div {
+fn field(label: &'static str, input: &Entity<InputState>, cx: &App) -> gpui::Div {
     div()
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
         .gap_1()
-        .child(div().text_sm().text_color(rgb(0xd4d4d8)).child(label))
+        .child(
+            div()
+                .text_sm()
+                .text_color(cx.theme().foreground)
+                .child(label),
+        )
         .child(Input::new(input).when(label == "Password", |input| {
             input.content_type(InputContentType::Password).mask_toggle()
         }))
@@ -117,10 +124,10 @@ fn field(label: &'static str, input: &Entity<InputState>) -> gpui::Div {
 
 impl Render for ProfileEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().width < px(420.0);
+        let compact = window.viewport_size().width < rem(420.0).to_pixels(window.rem_size());
         div()
             .id("profile-editor")
-            .w(px(680.0))
+            .w(rem(680.0))
             .max_w_full()
             .max_h_full()
             .overflow_y_scroll()
@@ -144,24 +151,24 @@ impl Render for ProfileEditor {
                     cx.stop_propagation();
                 }
             }))
-            .child(div().text_size(px(20.0)).child(if self.editing {
+            .child(div().text_size(rem(20.0)).child(if self.editing {
                 "Edit connection"
             } else {
                 "Add connection"
             }))
-            .child(field("Profile name", &self.name))
+            .child(field("Profile name", &self.name, cx))
             .child(
                 div()
                     .flex()
                     .gap_3()
                     .when(compact, |row| row.flex_col())
                     .child(
-                        field("Broker host (without mqtt://)", &self.host)
+                        field("Broker host (without mqtt://)", &self.host, cx)
                             .when(!compact, |field| field.flex_1()),
                     )
                     .child(
-                        field("Port", &self.port)
-                            .when(!compact, |field| field.w(px(112.0)).flex_shrink_0()),
+                        field("Port", &self.port, cx)
+                            .when(!compact, |field| field.w(rem(112.0)).flex_shrink_0()),
                     ),
             )
             .child(
@@ -178,21 +185,25 @@ impl Render for ProfileEditor {
                     .flex()
                     .gap_3()
                     .when(compact, |row| row.flex_col())
-                    .child(field("Username", &self.username).when(!compact, |field| field.flex_1()))
                     .child(
-                        field("Password", &self.password).when(!compact, |field| field.flex_1()),
+                        field("Username", &self.username, cx)
+                            .when(!compact, |field| field.flex_1()),
+                    )
+                    .child(
+                        field("Password", &self.password, cx)
+                            .when(!compact, |field| field.flex_1()),
                     ),
             )
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgb(0xa1a1aa))
+                    .text_color(cx.theme().muted_foreground)
                     .child("Credentials are saved in the local profiles JSON file."),
             )
             .children(self.error.as_ref().map(|error| {
                 div()
                     .text_sm()
-                    .text_color(rgb(0xfca5a5))
+                    .text_color(cx.theme().danger)
                     .child(error.clone())
             }))
             .child(
@@ -202,11 +213,13 @@ impl Render for ProfileEditor {
                     .gap_2()
                     .child(
                         Button::new("cancel-profile")
+                            .small()
                             .label("Cancel")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Cancel))),
                     )
                     .child(
                         Button::new("save-profile")
+                            .small()
                             .primary()
                             .label("Save profile")
                             .on_click(cx.listener(|this, _, _, cx| this.save(cx))),

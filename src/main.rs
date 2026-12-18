@@ -11,6 +11,6 @@ mod ui;
 fn main() -> anyhow::Result<()> {
     // Stop on invalid/unreadable settings rather than replacing saved profiles.
     let profiles = storage::load_profiles()?;
-    app::run(profiles);
+    app::run(profiles, storage::load_settings());
     Ok(())
 }

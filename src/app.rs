@@ -1,15 +1,15 @@
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::{
-    model::ProfileCollection,
+    model::{ProfileCollection, Settings},
     ui::{self, MqttOxide},
 };
 
-pub fn run(profiles: ProfileCollection) {
+pub fn run(profiles: ProfileCollection, settings: Settings) {
     gpui_platform::application()
         .with_assets(gpui_kit_assets::AllAssets)
         .run(move |cx: &mut App| {
-            ui::init(cx);
+            ui::init(&settings, cx);
             let bounds = Bounds::centered(None, size(px(900.0), px(600.0)), cx);
 
             cx.on_window_closed(|cx, _window_id| {
@@ -29,7 +29,7 @@ pub fn run(profiles: ProfileCollection) {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let view = cx.new(|_| MqttOxide::new(profiles));
+                    let view = cx.new(|cx| MqttOxide::new(profiles, settings, window, cx));
                     cx.new(|cx| gpui_component::Root::new(view, window, cx))
                 },
             )

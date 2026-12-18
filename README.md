@@ -6,11 +6,12 @@ Early development. Publishing and message history are not implemented yet.
 
 ## Features
 
-- Saved connection profiles with username/password authentication and optional TLS.
+- Saved connection profiles with username/password authentication and optional TLS, each opening in its own tab.
 - Live topic tree with resizable panels; `$SYS` topics start collapsed.
 - Message inspector with payload size, QoS, retained status, and message counts.
 - Collapsible JSON objects and arrays, a raw view, and copy controls for payloads and individual values.
 - Integer, float, and string detection with value copy controls.
+- Light and dark mode that follows the operating system (macOS, Windows, Linux) or can be forced, plus selectable themes.
 - Text and hex payload views, with automatic reconnection after transient failures.
 
 ## Linux build dependencies
@@ -45,7 +46,7 @@ With Rust and Cargo installed:
 cargo run
 ```
 
-Add a connection profile, save it, and click **Connect**. TLS uses the system CA store; custom CA files and client certificates are not supported yet.
+The **+** in the tab bar shows your four most recently used connections and a search box that reaches all of them. The menu (top left) > **Connections…** (or **Manage connections…** in the picker) opens the connection manager, which lists every saved connection (most recently used first) with edit, delete and add. A saved connection opens in its own tab and connects straight away; open several to watch multiple brokers side by side. Use **Disconnect**/**Connect** to control the selected tab, and the **×** on a tab to close it. TLS uses the system CA store; custom CA files and client certificates are not supported yet.
 
 The client subscribes to `#` and `$SYS/#`. Topics appear as messages arrive, including retained messages sent by the broker. Messages are kept in memory, not saved to disk. Large payload previews and topic storage are bounded to limit memory use.
 
@@ -55,6 +56,16 @@ Profiles are stored in the OS configuration directory, normally
 `~/.config/mqttoxide/profiles.json` on Linux (respecting `XDG_CONFIG_HOME`).
 
 **Passwords are currently stored in plain text in this file.**
+
+## Appearance and themes
+
+Open the menu (top left), then **Theme**, to choose **Match system**, **Light** or **Dark**, and a theme for the current mode. The choice is saved in `settings.json` next to `profiles.json`.
+
+Built-in themes: Default Light/Dark, Nord, Solarized Light and Solarized Dark. To add your own, put theme files in the `themes` folder of the configuration directory and restart. Files use the gpui-component theme format; `src/ui/themes/bundled.json` is a working example.
+
+The interface size follows the operating system's display scaling automatically (macOS, Windows and Linux). Layout sizes use `rem` units, so text, buttons and menus scale together.
+
+The configuration directory is `%APPDATA%\mqttoxide\config` on Windows, `~/Library/Application Support/mqttoxide` on macOS and `~/.config/mqttoxide` on Linux.
 
 ## Development
 
