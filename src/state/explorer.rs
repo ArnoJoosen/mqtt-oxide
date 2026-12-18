@@ -8,8 +8,13 @@ pub struct ExplorerState {
 }
 
 impl ExplorerState {
+    /// Clears everything but keeps the arrival-history window the user chose.
     pub fn reset(&mut self) {
+        let window = self.topics.arrival_window();
+        let record_values = self.topics.records_values();
         *self = Self::default();
+        self.topics.set_arrival_window(window);
+        self.topics.set_record_values(record_values);
     }
 
     /// Number of topic nodes, used to detect structural changes across a batch of messages.

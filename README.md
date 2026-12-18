@@ -10,6 +10,8 @@ Early development. Publishing and message history are not implemented yet.
 - Live topic tree with resizable panels; `$SYS` topics start collapsed.
 - Message inspector with payload size, QoS, retained status, and message counts.
 - Collapsible JSON objects and arrays, a raw view, and copy controls for payloads and individual values.
+- An optional activity side panel (toggle in the inspector header) with an arrival timeline for the selected topic, one bar per message, plus message rate stats. Only arrival times are kept, for a window you choose (1 minute to 1 hour, default 5 minutes), so it uses very little memory.
+- An opt-in value graph in the activity panel (a collapsible "Value graph" section at the bottom of the panel, shown only for topics whose latest payload is a number). When on, int/float payloads are recorded as (time, value) pairs, within the same history window and a fixed memory cap, and drawn as a line graph. Off by default; values are only recorded from the moment it is enabled.
 - Integer, float, and string detection with value copy controls.
 - Light and dark mode that follows the operating system (macOS, Windows, Linux) or can be forced, plus selectable themes.
 - Text and hex payload views, with automatic reconnection after transient failures.
@@ -66,6 +68,22 @@ Built-in themes: Default Light/Dark, Nord, Solarized Light and Solarized Dark. T
 The interface size follows the operating system's display scaling automatically (macOS, Windows and Linux). Layout sizes use `rem` units, so text, buttons and menus scale together.
 
 The configuration directory is `%APPDATA%\mqttoxide\config` on Windows, `~/Library/Application Support/mqttoxide` on macOS and `~/.config/mqttoxide` on Linux.
+
+## Test data
+
+`scripts/publish_test.py` publishes sample topics (numbers, JSON, binary, bursts for the arrival timeline, deep and many topics). With [uv](https://docs.astral.sh/uv/) installed, this starts a throwaway local broker and publishes to it; then add a connection to `localhost:1883` in the app:
+
+```sh
+uvx --with paho-mqtt --with amqtt python scripts/publish_test.py --serve
+```
+
+To publish to a broker that is already running:
+
+```sh
+uvx --with paho-mqtt python scripts/publish_test.py --host localhost
+```
+
+Use `--help` for the port, credentials, TLS, duration, topic count and `--bind`/`--broker-only` for the local broker.
 
 ## Development
 

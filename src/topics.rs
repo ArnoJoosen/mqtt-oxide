@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::model::ReceivedMessage;
 
@@ -6,6 +7,17 @@ const MAX_NODES: usize = 20_000;
 const MAX_DEPTH: usize = 128;
 const TOPIC_NAME_BUDGET: usize = 16 * 1024 * 1024;
 const PAYLOAD_BUDGET: usize = 32 * 1024 * 1024;
+/// Arrival times kept per topic (8 bytes each); older ones are dropped first.
+pub const MAX_ARRIVALS_PER_TOPIC: usize = 2000;
+/// How long arrival times are kept unless a window is set.
+pub const DEFAULT_ARRIVAL_WINDOW_MS: u64 = 5 * 60 * 1000;
+/// Arrival times kept across all topics (about 2 MB).
+const ARRIVAL_BUDGET: usize = 250_000;
+/// Numeric values (time and value, 16 bytes each) kept per topic, only while plotting is on.
+/// Values older than the history window expire, except the newest one per topic.
+pub const MAX_VALUES_PER_TOPIC: usize = 2000;
+/// Numeric values kept across all topics (about 1.6 MB).
+const VALUE_BUDGET: usize = 100_000;
 
 pub struct TopicNode {
     parent: Option<usize>,
@@ -14,6 +26,13 @@ pub struct TopicNode {
     pub children: BTreeMap<String, usize>,
     pub latest: Option<ReceivedMessage>,
     pub messages: u64,
+    /// When recent messages arrived, as milliseconds since the Unix epoch, oldest first.
+    pub arrivals: VecDeque<u64>,
+    /// Numeric payloads over time as (milliseconds since the Unix epoch, value). Only filled
+    /// while value plotting is enabled.
+    pub values: VecDeque<(u64, f64)>,
+    /// Whether the latest payload is a plain number. Decided before the payload is truncated.
+    pub numeric: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -32,11 +51,119 @@ pub struct TopicStore {
     pub message_count: u64,
     pub ignored_messages: u64,
     payload_bytes: usize,
+    arrival_count: usize,
+    /// How long arrival times are kept, in milliseconds (0 = the default).
+    arrival_window_ms: u64,
+    record_values: bool,
+    value_count: usize,
     topic_name_bytes: usize,
 }
 
+/// The span a history strip should show: the configured window, but no longer than the data
+/// really reaches back, so a young history fills the strip instead of sitting in one corner.
+pub fn covered_window(oldest: Option<u64>, now: u64, window_ms: u64) -> u64 {
+    match oldest {
+        Some(oldest) => now
+            .saturating_sub(oldest)
+            .clamp(10_000.min(window_ms), window_ms),
+        None => window_ms,
+    }
+}
+
+/// A whole payload that is a plain number ("21", "-3.5", "1e3"), as used for plotting.
+pub fn parse_number(payload: &[u8]) -> Option<f64> {
+    // Numbers are short; skip the UTF-8 check on large payloads.
+    if payload.len() > 64 {
+        return None;
+    }
+    std::str::from_utf8(payload)
+        .ok()?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+}
+
+/// The current time in milliseconds since the Unix epoch.
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+}
+
 impl TopicStore {
-    pub fn ingest(&mut self, mut message: ReceivedMessage) {
+    pub fn ingest(&mut self, message: ReceivedMessage) {
+        self.ingest_at(message, now_ms());
+    }
+
+    /// Turns recording of numeric payloads on or off. Turning it off frees what was kept.
+    /// When a budget is full, a topic with little history takes a point from the topic that
+    /// holds the most, so quiet or new topics are not starved by busy ones.
+    fn make_room_for_small_topic(&mut self, index: usize, wants_value: bool) {
+        const SMALL: usize = 32;
+        if self.arrival_count >= ARRIVAL_BUDGET && self.nodes[index].arrivals.len() < SMALL {
+            let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].arrivals.len());
+            if let Some(i) = largest
+                && self.nodes[i].arrivals.pop_front().is_some()
+            {
+                self.arrival_count -= 1;
+            }
+        }
+        if wants_value && self.value_count >= VALUE_BUDGET && self.nodes[index].values.len() < SMALL
+        {
+            let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].values.len());
+            if let Some(i) = largest
+                && self.nodes[i].values.pop_front().is_some()
+            {
+                self.value_count -= 1;
+            }
+        }
+    }
+
+    pub fn set_record_values(&mut self, record: bool) {
+        self.record_values = record;
+        if !record {
+            for node in &mut self.nodes {
+                node.values = VecDeque::new();
+            }
+            self.value_count = 0;
+        }
+    }
+
+    pub fn records_values(&self) -> bool {
+        self.record_values
+    }
+
+    pub fn set_arrival_window(&mut self, window_ms: u64) {
+        self.arrival_window_ms = window_ms;
+    }
+
+    /// How long arrival times are kept, in milliseconds.
+    pub fn arrival_window(&self) -> u64 {
+        if self.arrival_window_ms == 0 {
+            DEFAULT_ARRIVAL_WINDOW_MS
+        } else {
+            self.arrival_window_ms
+        }
+    }
+
+    /// Drops arrival times older than the retention window, on every topic.
+    pub fn prune_arrivals(&mut self, now_ms: u64) {
+        let cutoff = now_ms.saturating_sub(self.arrival_window());
+        for node in &mut self.nodes {
+            while node.arrivals.front().is_some_and(|&at| at < cutoff) {
+                node.arrivals.pop_front();
+                self.arrival_count -= 1;
+            }
+            while node.values.len() > 1 && node.values.front().is_some_and(|&(at, _)| at < cutoff) {
+                node.values.pop_front();
+                self.value_count -= 1;
+            }
+        }
+    }
+
+    /// Like `ingest`, with the arrival time given in milliseconds since the Unix epoch.
+    pub fn ingest_at(&mut self, mut message: ReceivedMessage, at_ms: u64) {
         self.message_count += 1;
         let parts: Vec<_> = message.topic.split('/').collect();
         if message.topic.is_empty() || parts.len() > MAX_DEPTH {
@@ -99,6 +226,9 @@ impl TopicStore {
                     children: BTreeMap::new(),
                     latest: None,
                     messages: 0,
+                    arrivals: VecDeque::new(),
+                    values: VecDeque::new(),
+                    numeric: false,
                 });
                 // Only initialize new nodes; preserve branches the user has already opened.
                 if system_topic {
@@ -117,11 +247,17 @@ impl TopicStore {
             parent = Some(index);
         }
 
-        let node = &mut self.nodes[parent.expect("a nonempty topic has at least one level")];
+        let index = parent.expect("a nonempty topic has at least one level");
+        // The value is read before the payload is truncated for storage.
+        let number = parse_number(&message.payload);
+        self.make_room_for_small_topic(index, number.is_some() && self.record_values);
+        let node = &mut self.nodes[index];
         if node.latest.is_none() {
             node.topic = Some(message.topic.clone());
             self.topic_count += 1;
         }
+        node.numeric = number.is_some();
+        let value = number.filter(|_| self.record_values);
         self.payload_bytes -= node
             .latest
             .as_ref()
@@ -134,6 +270,49 @@ impl TopicStore {
         self.payload_bytes += message.payload.len();
         node.latest = Some(message);
         node.messages += 1;
+        // Remember only when it arrived, not the payload, to keep memory use small.
+        let cutoff = at_ms.saturating_sub(if self.arrival_window_ms == 0 {
+            DEFAULT_ARRIVAL_WINDOW_MS
+        } else {
+            self.arrival_window_ms
+        });
+        while node.arrivals.front().is_some_and(|&at| at < cutoff) {
+            node.arrivals.pop_front();
+            self.arrival_count -= 1;
+        }
+        let full =
+            node.arrivals.len() >= MAX_ARRIVALS_PER_TOPIC || self.arrival_count >= ARRIVAL_BUDGET;
+        if full && node.arrivals.pop_front().is_some() {
+            self.arrival_count -= 1;
+        }
+        if self.arrival_count < ARRIVAL_BUDGET {
+            node.arrivals.push_back(at_ms);
+            self.arrival_count += 1;
+        }
+        while node.values.len() > 1 && node.values.front().is_some_and(|&(at, _)| at < cutoff) {
+            node.values.pop_front();
+            self.value_count -= 1;
+        }
+        if let Some(value) = value {
+            if node.values.len() >= MAX_VALUES_PER_TOPIC {
+                // Thin out the older half instead of dropping it, so a long window still
+                // spans its full length, only with fewer points further back.
+                let before = node.values.len();
+                let half = before / 2;
+                let mut thinned = VecDeque::with_capacity(before);
+                thinned.extend(node.values.iter().take(half).step_by(2));
+                thinned.extend(node.values.iter().skip(half));
+                self.value_count -= before - thinned.len();
+                node.values = thinned;
+            }
+            if self.value_count >= VALUE_BUDGET && node.values.pop_front().is_some() {
+                self.value_count -= 1;
+            }
+            if self.value_count < VALUE_BUDGET {
+                node.values.push_back((at_ms, value));
+                self.value_count += 1;
+            }
+        }
     }
 
     pub fn topic_path(&self, index: usize) -> Option<String> {
@@ -317,5 +496,127 @@ mod tests {
         store.ingest(message(&vec!["a"; MAX_DEPTH + 1].join("/"), ""));
         assert!(store.nodes.is_empty());
         assert_eq!(store.ignored_messages, 1);
+    }
+
+    #[test]
+    fn arrival_times_are_recorded_and_bounded() {
+        let mut store = TopicStore::default();
+        for i in 0..(MAX_ARRIVALS_PER_TOPIC as u64 + 50) {
+            store.ingest_at(message("a/b", "x"), 1_000 + i);
+        }
+        store.ingest_at(message("c", "y"), 5);
+        let node = store.nodes.iter().find(|node| node.label == "b").unwrap();
+        assert_eq!(node.arrivals.len(), MAX_ARRIVALS_PER_TOPIC);
+        assert_eq!(node.arrivals.front(), Some(&1_050));
+        assert_eq!(
+            node.arrivals.back(),
+            Some(&(1_000 + MAX_ARRIVALS_PER_TOPIC as u64 + 49))
+        );
+        assert_eq!(node.messages, MAX_ARRIVALS_PER_TOPIC as u64 + 50);
+        assert_eq!(store.arrival_count, MAX_ARRIVALS_PER_TOPIC + 1);
+    }
+
+    #[test]
+    fn arrival_times_expire_after_the_window() {
+        let mut store = TopicStore::default();
+        store.set_arrival_window(10_000);
+        store.ingest_at(message("a", "1"), 1_000);
+        store.ingest_at(message("a", "2"), 5_000);
+        store.ingest_at(message("b", "1"), 6_000);
+        // Ingesting prunes the topic it touches.
+        store.ingest_at(message("a", "3"), 14_000);
+        let a = store.nodes.iter().find(|node| node.label == "a").unwrap();
+        assert_eq!(a.arrivals, [5_000, 14_000]);
+        // Idle topics are pruned by the periodic sweep.
+        store.prune_arrivals(20_000);
+        let a = store.nodes.iter().find(|node| node.label == "a").unwrap();
+        let b = store.nodes.iter().find(|node| node.label == "b").unwrap();
+        assert_eq!(a.arrivals, [14_000]);
+        assert!(b.arrivals.is_empty());
+        assert_eq!(store.arrival_count, 1);
+        assert_eq!(a.messages, 3);
+    }
+
+    #[test]
+    fn numbers_are_parsed_strictly() {
+        assert_eq!(parse_number(b"21"), Some(21.0));
+        assert_eq!(parse_number(b" -3.5\n"), Some(-3.5));
+        assert_eq!(parse_number(b"1e3"), Some(1000.0));
+        for bad in [
+            &b"abc"[..],
+            b"",
+            b"nan",
+            b"inf",
+            b"{\"a\":1}",
+            b"1 2",
+            &[0xff, 0xfe],
+        ] {
+            assert_eq!(parse_number(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn values_are_only_recorded_when_enabled_and_expire_with_the_window() {
+        let mut store = TopicStore::default();
+        store.set_arrival_window(10_000);
+        store.ingest_at(message("t", "1"), 1_000);
+        assert!(store.nodes[0].values.is_empty());
+
+        store.set_record_values(true);
+        store.ingest_at(message("t", "2"), 2_000);
+        store.ingest_at(message("t", "not a number"), 3_000);
+        store.ingest_at(message("t", "4.5"), 4_000);
+        assert_eq!(store.nodes[0].values, [(2_000, 2.0), (4_000, 4.5)]);
+        assert_eq!(store.value_count, 2);
+
+        store.prune_arrivals(13_000);
+        assert_eq!(store.nodes[0].values, [(4_000, 4.5)]);
+        assert_eq!(store.value_count, 1);
+
+        // The newest value outlives the window so a quiet topic keeps a flat line.
+        store.prune_arrivals(60_000);
+        assert_eq!(store.nodes[0].values, [(4_000, 4.5)]);
+
+        store.set_record_values(false);
+        assert!(store.nodes[0].values.is_empty());
+        assert_eq!(store.value_count, 0);
+    }
+
+    #[test]
+    fn covered_window_follows_the_data_up_to_the_configured_window() {
+        assert_eq!(covered_window(Some(0), 3_000_000, 3_600_000), 3_000_000);
+        assert_eq!(covered_window(Some(0), 9_000_000, 3_600_000), 3_600_000);
+        assert_eq!(covered_window(Some(590_000), 600_000, 3_600_000), 10_000);
+        assert_eq!(covered_window(None, 600_000, 3_600_000), 3_600_000);
+    }
+
+    #[test]
+    fn numeric_flag_survives_payload_truncation_and_ignores_large_payloads() {
+        let mut store = TopicStore::default();
+        store.ingest_at(message("t", "42"), 1_000);
+        assert!(store.nodes[0].numeric);
+        store.ingest_at(message("t", "hello"), 2_000);
+        assert!(!store.nodes[0].numeric);
+        store.ingest_at(message("t", &"1".repeat(100)), 3_000);
+        assert!(!store.nodes[0].numeric);
+    }
+
+    #[test]
+    fn a_full_value_history_is_thinned_not_truncated() {
+        let mut store = TopicStore::default();
+        store.set_arrival_window(10_000_000);
+        store.set_record_values(true);
+        for i in 0..(MAX_VALUES_PER_TOPIC as u64 + 10) {
+            store.ingest_at(message("t", &i.to_string()), 1_000 + i);
+        }
+        let values = &store.nodes[0].values;
+        // Still reaches back to the very first value and up to the newest.
+        assert_eq!(values.front().map(|v| v.0), Some(1_000));
+        assert_eq!(
+            values.back().map(|v| v.1),
+            Some(MAX_VALUES_PER_TOPIC as f64 + 9.0)
+        );
+        assert!(values.len() < MAX_VALUES_PER_TOPIC);
+        assert_eq!(store.value_count, values.len());
     }
 }

@@ -86,6 +86,14 @@ fn session(port: u16) -> Result<Session> {
     })
 }
 
+/// Keeps the fake broker's socket open until the client hangs up. Closing it straight after
+/// the SubAck can reset the connection before the client has read the reply.
+fn hold_open(stream: &mut TcpStream) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut buffer = [0; 64];
+    while matches!(stream.read(&mut buffer), Ok(read) if read > 0) {}
+}
+
 fn wait_until(mut condition: impl FnMut() -> bool) -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(5);
     while !condition() {
@@ -129,11 +137,18 @@ fn subscribes_receives_retained_payload_and_disconnects() -> Result<()> {
 fn wildcard_denial_is_a_visible_terminal_error() -> Result<()> {
     let (port, worker) = broker(|mut stream| {
         acknowledge_connect(&mut stream)?;
-        acknowledge_subscriptions(&mut stream, [0x80, 1])
+        acknowledge_subscriptions(&mut stream, [0x80, 1])?;
+        hold_open(&mut stream);
+        Ok(())
     })?;
     let session = session(port)?;
     wait_until(|| matches!(session.state(), ConnectionState::Failed(_)))?;
-    assert!(session.state().detail().unwrap().contains("# subscription"));
+    let state = session.state();
+    let detail = state.detail().unwrap_or_default();
+    assert!(
+        detail.contains("# subscription"),
+        "unexpected detail: {detail}"
+    );
     worker.join().expect("broker thread panicked")?;
     Ok(())
 }

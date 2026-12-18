@@ -21,6 +21,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         .json
         .kind()
         .is_some_and(|kind| kind.is_container());
+    let show_activity = view.settings.show_activity;
     let structured = container && !view.active().inspector.json.show_raw;
     let scalar_color = message
         .filter(|message| is_scalar(message, &view.active().inspector.json))
@@ -58,45 +59,71 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .justify_between()
                         .gap_2()
                         .child(div().text_size(rem(18.0)).child("Message inspector"))
-                        .children(message.map(|message| {
-                            let can_copy =
-                                message.original_size == 0 || !message.payload.is_empty();
-                            let label = if message.payload.len() < message.original_size {
-                                "Copy preview"
-                            } else if message.original_size == 0 || text_preview(message).is_some()
-                            {
-                                "Copy payload"
-                            } else {
-                                "Copy hex"
-                            };
-                            Button::new("copy-payload")
-                                .ghost()
-                                .xsmall()
-                                .icon(IconName::Copy)
-                                .accessibility_label(label)
-                                .tooltip(label)
-                                .disabled(!can_copy)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(message) = this
-                                        .active()
-                                        .explorer
-                                        .selected
-                                        .and_then(|index| {
-                                            this.active().explorer.topics.nodes.get(index)
-                                        })
-                                        .and_then(|node| node.latest.as_ref())
-                                    {
-                                        let text = if message.original_size == 0 {
-                                            String::new()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    Button::new("toggle-activity")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(if show_activity {
+                                            gpui_kit_assets::IconName::PanelRightClose
                                         } else {
-                                            payload::preview(message)
-                                        };
-                                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                            text,
-                                        ));
-                                    }
-                                }))
-                        })),
+                                            gpui_kit_assets::IconName::PanelRightOpen
+                                        })
+                                        .accessibility_label("Activity")
+                                        .tooltip(if show_activity {
+                                            "Hide activity"
+                                        } else {
+                                            "Show activity"
+                                        })
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.toggle_activity(cx)),
+                                        ),
+                                )
+                                .children(message.map(|message| {
+                                    let can_copy =
+                                        message.original_size == 0 || !message.payload.is_empty();
+                                    let label = if message.payload.len() < message.original_size {
+                                        "Copy preview"
+                                    } else if message.original_size == 0
+                                        || text_preview(message).is_some()
+                                    {
+                                        "Copy payload"
+                                    } else {
+                                        "Copy hex"
+                                    };
+                                    Button::new("copy-payload")
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(IconName::Copy)
+                                        .accessibility_label(label)
+                                        .tooltip(label)
+                                        .disabled(!can_copy)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            if let Some(message) = this
+                                                .active()
+                                                .explorer
+                                                .selected
+                                                .and_then(|index| {
+                                                    this.active().explorer.topics.nodes.get(index)
+                                                })
+                                                .and_then(|node| node.latest.as_ref())
+                                            {
+                                                let text = if message.original_size == 0 {
+                                                    String::new()
+                                                } else {
+                                                    payload::preview(message)
+                                                };
+                                                cx.write_to_clipboard(
+                                                    gpui::ClipboardItem::new_string(text),
+                                                );
+                                            }
+                                        }))
+                                })),
+                        ),
                 )
                 .child(
                     div()

@@ -1,3 +1,4 @@
+mod activity;
 mod avatar;
 mod connection;
 mod connection_manager;
@@ -10,7 +11,9 @@ mod scale;
 mod splitter;
 mod tabs;
 mod theme;
+mod timeline;
 mod topic_tree;
+mod value_plot;
 mod value_style;
 mod welcome;
 
@@ -46,6 +49,8 @@ struct Tab {
 
 pub struct MqttOxide {
     topic_tree_ratio: f32,
+    /// Share of the window taken by the activity panel when it is open.
+    activity_ratio: f32,
     profiles: ProfileCollection,
     /// The pop-up for managing all saved connections.
     manager_open: bool,
@@ -60,6 +65,8 @@ pub struct MqttOxide {
     settings_menu_open: bool,
     settings_section: Option<SettingsSection>,
     _appearance_subscription: Subscription,
+    /// Redraws once a second so relative times ("4s ago") keep moving between messages.
+    _clock_task: gpui::Task<()>,
     editor: Option<Entity<ProfileEditor>>,
     editor_subscription: Option<Subscription>,
     profile_error: Option<String>,
@@ -92,8 +99,31 @@ impl MqttOxide {
                 cx.notify();
             }
         });
+        let clock_task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(1))
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    // Expire old arrival times even on topics that have gone quiet.
+                    let now = crate::topics::now_ms();
+                    for tab in &mut this.tabs {
+                        tab.workspace.tick(now);
+                        let clock = tab.workspace.history_time();
+                        tab.workspace.explorer.topics.prune_arrivals(clock);
+                    }
+                    if this.shows_relative_times() {
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        });
         Self {
             topic_tree_ratio: 0.28,
+            activity_ratio: 0.25,
             profiles,
             manager_open: false,
             quick_open: false,
@@ -104,6 +134,7 @@ impl MqttOxide {
             settings_menu_open: false,
             settings_section: None,
             _appearance_subscription: appearance_subscription,
+            _clock_task: clock_task,
             editor: None,
             editor_subscription: None,
             profile_error: None,
@@ -126,6 +157,22 @@ impl MqttOxide {
             Some(tab) => &mut tab.workspace,
             None => &mut self.idle,
         }
+    }
+
+    /// Whether the visible inspector has a timeline whose labels depend on the clock.
+    fn shows_relative_times(&self) -> bool {
+        if !self.settings.show_activity {
+            return false;
+        }
+        let workspace = self.active();
+        if !workspace.connection.is_active() {
+            return false;
+        }
+        workspace
+            .explorer
+            .selected
+            .and_then(|index| workspace.explorer.topics.nodes.get(index))
+            .is_some_and(|node| !node.arrivals.is_empty())
     }
 
     fn profile(&self, id: Uuid) -> Option<&crate::model::ConnectionProfile> {
@@ -186,6 +233,44 @@ impl MqttOxide {
             .update(cx, |filter, cx| filter.set_value("", window, cx));
     }
 
+    fn toggle_activity(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_activity = !self.settings.show_activity;
+        if let Err(error) = storage::save_settings(&self.settings) {
+            self.profile_error = Some(format!("Could not save settings: {error:#}"));
+        }
+        cx.notify();
+    }
+
+    /// Chooses how many minutes of arrival times to keep, and applies it to every tab.
+    fn set_activity_window(&mut self, minutes: u32, cx: &mut Context<Self>) {
+        self.settings.activity_window_minutes = Some(minutes);
+        if let Err(error) = storage::save_settings(&self.settings) {
+            self.profile_error = Some(format!("Could not save settings: {error:#}"));
+        }
+        let window = self.settings.activity_window_ms();
+        for tab in &mut self.tabs {
+            let now = tab.workspace.history_time();
+            let topics = &mut tab.workspace.explorer.topics;
+            topics.set_arrival_window(window);
+            topics.prune_arrivals(now);
+        }
+        self.idle.explorer.topics.set_arrival_window(window);
+        cx.notify();
+    }
+
+    /// Turns recording and graphing of numeric values on or off, for every tab.
+    fn set_plot_values(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        self.settings.plot_values = enabled;
+        if let Err(error) = storage::save_settings(&self.settings) {
+            self.profile_error = Some(format!("Could not save settings: {error:#}"));
+        }
+        for tab in &mut self.tabs {
+            tab.workspace.explorer.topics.set_record_values(enabled);
+        }
+        self.idle.explorer.topics.set_record_values(enabled);
+        cx.notify();
+    }
+
     fn open_manager(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.clear_filter(window, cx);
         self.quick_open = false;
@@ -230,8 +315,17 @@ impl MqttOxide {
         } else if self.profile(profile_id).is_some() {
             self.next_tab_id += 1;
             let id = self.next_tab_id;
+            let mut workspace = Workspace::new(id, Some(profile_id));
+            workspace
+                .explorer
+                .topics
+                .set_arrival_window(self.settings.activity_window_ms());
+            workspace
+                .explorer
+                .topics
+                .set_record_values(self.settings.plot_values);
             self.tabs.push(Tab {
-                workspace: Workspace::new(id, Some(profile_id)),
+                workspace,
                 poll_task: None,
             });
             self.active_tab = self.tabs.len() - 1;
@@ -372,7 +466,15 @@ impl Render for MqttOxide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let splitter_width = scale::rem(splitter::WIDTH).to_pixels(window.rem_size());
         let available_width = (window.viewport_size().width - splitter_width).max(px(0.0));
-        let tree_width = available_width * self.topic_tree_ratio;
+        // Leave the inspector at least 30% of the width. This only affects drawing, so the
+        // sizes the user chose come back when the activity panel is hidden again.
+        let (mut tree_ratio, mut activity_ratio) = (self.topic_tree_ratio, self.activity_ratio);
+        if self.settings.show_activity && tree_ratio + activity_ratio > 0.7 {
+            activity_ratio = (0.7 - tree_ratio).max(0.15);
+            tree_ratio = tree_ratio.min(0.7 - activity_ratio);
+        }
+        let tree_width = available_width * tree_ratio;
+        let activity_width = available_width * activity_ratio;
 
         div()
             .relative()
@@ -417,13 +519,45 @@ impl Render for MqttOxide {
                                 }
                                 let position =
                                     f32::from(event.event.position.x - event.bounds.origin.x);
-                                this.topic_tree_ratio = (position / available).clamp(0.2, 0.8);
+                                // Leave room for the inspector when the activity panel is open.
+                                let max = if this.settings.show_activity {
+                                    (0.7 - this.activity_ratio).max(0.3)
+                                } else {
+                                    0.8
+                                };
+                                this.topic_tree_ratio = (position / available).clamp(0.2, max);
+                                cx.notify();
+                            },
+                        ))
+                        .on_drag_move(cx.listener(
+                            |this, event: &DragMoveEvent<splitter::ResizeActivity>, window, cx| {
+                                let splitter_width =
+                                    scale::rem(splitter::WIDTH).to_pixels(window.rem_size());
+                                let available = f32::from(event.bounds.size.width - splitter_width);
+                                if available <= 0.0 {
+                                    return;
+                                }
+                                // The panel grows as the handle moves left from the right edge.
+                                let width =
+                                    f32::from(event.bounds.right() - event.event.position.x);
+                                let max = (0.7 - this.topic_tree_ratio).clamp(0.15, 0.5);
+                                this.activity_ratio = (width / available).clamp(0.15, max);
                                 cx.notify();
                             },
                         ))
                         .child(topic_tree::render(tree_width, self, cx))
                         .child(splitter::render(cx))
-                        .child(message_panel::render(self, cx)),
+                        .child(message_panel::render(self, cx))
+                        .children(
+                            self.settings
+                                .show_activity
+                                .then(|| splitter::render_activity(cx)),
+                        )
+                        .children(
+                            self.settings
+                                .show_activity
+                                .then(|| activity::render(self, activity_width, cx)),
+                        ),
                 )
             })
             .children(
