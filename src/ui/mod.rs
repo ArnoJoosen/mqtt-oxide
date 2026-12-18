@@ -1,3 +1,4 @@
+mod avatar;
 mod connection;
 mod connection_manager;
 mod header;

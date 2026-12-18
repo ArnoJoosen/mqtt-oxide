@@ -8,7 +8,7 @@ use gpui_component::{
     scroll::ScrollableElement,
 };
 
-use super::{MqttOxide, scale::rem};
+use super::{MqttOxide, avatar, scale::rem};
 
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let profiles = view.visible_profiles(cx, true);
@@ -98,6 +98,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .flex()
                                 .items_center()
                                 .gap_2()
+                                .child(avatar::avatar(id, 28.0, cx))
                                 .child(
                                     div()
                                         .id(format!("manage-open-{id}"))

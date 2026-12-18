@@ -6,7 +6,7 @@ Early development. Publishing and message history are not implemented yet.
 
 ## Features
 
-- Saved connection profiles with username/password authentication and optional TLS, each opening in its own tab.
+- Saved connection profiles with username/password authentication and optional TLS, each opening in its own tab and shown with a generated GitHub-style avatar.
 - Live topic tree with resizable panels; `$SYS` topics start collapsed.
 - Message inspector with payload size, QoS, retained status, and message counts.
 - Collapsible JSON objects and arrays, a raw view, and copy controls for payloads and individual values.

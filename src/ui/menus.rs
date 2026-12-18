@@ -3,7 +3,7 @@
 use gpui::{Context, Div, ElementId, Stateful, div, prelude::*};
 use gpui_component::{ActiveTheme, Icon, IconName, Sizable, input::Input};
 
-use super::{MqttOxide, SettingsSection, scale::rem};
+use super::{MqttOxide, SettingsSection, avatar, scale::rem};
 use crate::model::Appearance;
 
 /// Distance from the top of a toolbar button to its dropdown.
@@ -237,18 +237,26 @@ pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) ->
                 .hover(|style| style.bg(cx.theme().accent))
                 .when(open, |row| row.bg(cx.theme().accent))
                 .flex()
-                .flex_col()
-                .child(profile.name.clone())
+                .items_center()
+                .gap_2()
+                .child(avatar::avatar(id, 22.0, cx))
                 .child(
                     div()
-                        .text_size(rem(10.0))
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!(
-                            "{}:{}{}",
-                            profile.host,
-                            profile.port,
-                            if profile.use_tls { " · TLS" } else { "" }
-                        )),
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(profile.name.clone())
+                        .child(
+                            div()
+                                .text_size(rem(10.0))
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!(
+                                    "{}:{}{}",
+                                    profile.host,
+                                    profile.port,
+                                    if profile.use_tls { " · TLS" } else { "" }
+                                )),
+                        ),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.open_tab(id, cx)))
         }))

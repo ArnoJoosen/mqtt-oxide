@@ -6,7 +6,7 @@ use gpui_component::{
     scroll::ScrollableElement,
 };
 
-use super::{MqttOxide, scale::rem};
+use super::{MqttOxide, avatar, scale::rem};
 
 /// Shown when no connection tab is open: the saved connections and a button to add one.
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
@@ -75,19 +75,31 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         .cursor_pointer()
                                         .hover(|style| style.bg(cx.theme().accent))
                                         .flex()
-                                        .flex_col()
+                                        .items_center()
+                                        .gap_2()
                                         .text_sm()
-                                        .child(profile.name.clone())
+                                        .child(avatar::avatar(id, 28.0, cx))
                                         .child(
                                             div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(format!(
-                                                    "{}:{}{}",
-                                                    profile.host,
-                                                    profile.port,
-                                                    if profile.use_tls { " · TLS" } else { "" }
-                                                )),
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .child(profile.name.clone())
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .text_color(cx.theme().muted_foreground)
+                                                        .child(format!(
+                                                            "{}:{}{}",
+                                                            profile.host,
+                                                            profile.port,
+                                                            if profile.use_tls {
+                                                                " · TLS"
+                                                            } else {
+                                                                ""
+                                                            }
+                                                        )),
+                                                ),
                                         )
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.open_tab(id, cx);

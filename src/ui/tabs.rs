@@ -4,7 +4,7 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
-use super::{MqttOxide, menus, scale::rem};
+use super::{MqttOxide, avatar, menus, scale::rem};
 use crate::model::ConnectionState;
 
 /// One tab per open connection, with a "+" button to open another. Meant to sit inside
@@ -47,8 +47,13 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     tab.text_color(cx.theme().muted_foreground)
                         .hover(|style| style.bg(cx.theme().muted))
                 })
-                .child(div().size(rem(8.0)).flex_shrink_0().rounded_full().bg(dot))
+                .children(
+                    tab.workspace
+                        .profile_id
+                        .map(|id| avatar::avatar(id, 16.0, cx)),
+                )
                 .child(div().min_w_0().overflow_hidden().child(name))
+                .child(div().size(rem(8.0)).flex_shrink_0().rounded_full().bg(dot))
                 .child(
                     Button::new(("close-tab", tab.workspace.id))
                         .ghost()
