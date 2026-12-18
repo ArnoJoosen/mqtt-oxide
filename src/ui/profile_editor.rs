@@ -1,6 +1,6 @@
 use gpui::{Context, Entity, EventEmitter, Focusable, Window, div, prelude::*, px, rgb};
 
-use crate::profiles::ConnectionProfile;
+use crate::model::ConnectionProfile;
 use gpui_component::{
     ActiveTheme,
     button::{Button, ButtonVariants},
@@ -94,7 +94,7 @@ impl ProfileEditor {
             username: self.username.read(cx).value().to_string(),
             password: self.password.read(cx).value().to_string(),
         };
-        if let Err(error) = profile.validate() {
+        if let Err(error) = profile.validate_for_connection() {
             self.set_error(error.to_string(), cx);
             return;
         }

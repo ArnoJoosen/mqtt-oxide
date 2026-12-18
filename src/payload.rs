@@ -1,4 +1,4 @@
-use crate::mqtt::ReceivedMessage;
+use crate::model::ReceivedMessage;
 
 pub fn type_label(message: &ReceivedMessage, document: &crate::json::JsonDocument) -> &'static str {
     if message.original_size == 0 {

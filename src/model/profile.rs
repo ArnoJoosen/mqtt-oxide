@@ -42,6 +42,17 @@ impl ConnectionProfile {
         ensure!(self.port != 0, "Port must be a number from 1 to 65535.");
         Ok(())
     }
+
+    /// Stricter check applied when editing a profile or connecting. It is kept apart from
+    /// `validate` so profile files saved before this rule existed still load.
+    pub fn validate_for_connection(&self) -> Result<()> {
+        self.validate()?;
+        ensure!(
+            self.password.is_empty() || !self.username.is_empty(),
+            "Enter a username when using a password."
+        );
+        Ok(())
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -91,5 +102,26 @@ impl ProfileCollection {
             "The selected profile does not exist in the profiles file."
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_without_username_is_rejected_for_connection_but_still_loads() {
+        let profile = ConnectionProfile {
+            name: "p".into(),
+            password: "secret".into(),
+            ..ConnectionProfile::default()
+        };
+        assert!(profile.validate().is_ok());
+        assert!(profile.validate_for_connection().is_err());
+        let with_user = ConnectionProfile {
+            username: "user".into(),
+            ..profile
+        };
+        assert!(with_user.validate_for_connection().is_ok());
     }
 }

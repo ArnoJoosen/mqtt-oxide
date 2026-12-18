@@ -1,7 +1,7 @@
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::{
-    profiles::ProfileCollection,
+    model::ProfileCollection,
     ui::{self, MqttOxide},
 };
 

@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use tempfile::NamedTempFile;
 
-use crate::profiles::ProfileCollection;
+use crate::model::ProfileCollection;
 
 fn profiles_path() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("", "", "mqttoxide")
@@ -59,7 +59,7 @@ fn save_to(path: &Path, collection: &ProfileCollection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profiles::ConnectionProfile;
+    use crate::model::ConnectionProfile;
 
     #[test]
     fn profile_and_selection_survive_restart_and_edits() -> Result<()> {

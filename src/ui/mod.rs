@@ -7,15 +7,12 @@ mod splitter;
 mod topic_tree;
 mod value_style;
 
-use crate::{
-    mqtt::{ConnectionState, Session},
-    topics::TopicStore,
-};
+use crate::state::{ConnectionController, ExplorerState, InspectorState};
 use gpui::{Context, DragMoveEvent, Entity, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use gpui_component::ActiveTheme;
 use uuid::Uuid;
 
-use crate::{profiles::ProfileCollection, storage};
+use crate::{model::ProfileCollection, storage};
 use profile_editor::{ProfileEditor, ProfileEvent};
 
 pub fn init(cx: &mut gpui::App) {
@@ -30,13 +27,10 @@ pub struct MqttOxide {
     editor: Option<Entity<ProfileEditor>>,
     editor_subscription: Option<Subscription>,
     profile_error: Option<String>,
-    connection_state: ConnectionState,
-    session: Option<Session>,
+    connection: ConnectionController,
     mqtt_task: Option<gpui::Task<()>>,
-    topics: TopicStore,
-    selected_topic: Option<usize>,
-    dropped_messages: u64,
-    json: crate::json::JsonDocument,
+    explorer: ExplorerState,
+    inspector: InspectorState,
 }
 
 impl MqttOxide {
@@ -48,14 +42,16 @@ impl MqttOxide {
             editor: None,
             editor_subscription: None,
             profile_error: None,
-            connection_state: ConnectionState::Disconnected,
-            session: None,
+            connection: ConnectionController::default(),
             mqtt_task: None,
-            topics: TopicStore::default(),
-            selected_topic: None,
-            dropped_messages: 0,
-            json: crate::json::JsonDocument::default(),
+            explorer: ExplorerState::default(),
+            inspector: InspectorState::default(),
         }
+    }
+
+    /// Re-parses the selected message. Call whenever the selection or its message changes.
+    fn sync_inspector(&mut self) {
+        self.inspector.sync(&self.explorer);
     }
 
     fn select_profile(&mut self, id: Uuid, cx: &mut Context<Self>) {
@@ -148,7 +144,6 @@ impl MqttOxide {
 
 impl Render for MqttOxide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        message_panel::prepare(self);
         let available_width = (window.viewport_size().width - px(6.0)).max(px(0.0));
         let tree_width = available_width * self.topic_tree_ratio;
 
@@ -168,7 +163,7 @@ impl Render for MqttOxide {
                     .text_color(rgb(0xfca5a5))
                     .child(message.clone())
             }))
-            .children(self.connection_state.detail().map(|message| {
+            .children(self.connection.state().detail().map(|message| {
                 div()
                     .p_3()
                     .text_sm()

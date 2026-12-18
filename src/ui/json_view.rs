@@ -2,9 +2,17 @@ use gpui::{Context, div, prelude::*, px, rgb, uniform_list};
 
 use super::{MqttOxide, value_style::type_color};
 use gpui_component::{
-    ActiveTheme, IconName, Selectable, Sizable,
+    ActiveTheme, Disableable, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants},
 };
+
+/// Only a complete text payload can be copied as raw JSON: never a placeholder,
+/// a hex dump or a truncated preview.
+fn raw_copyable(message: &crate::model::ReceivedMessage) -> bool {
+    !message.payload.is_empty()
+        && message.payload.len() == message.original_size
+        && crate::payload::text_preview(message).is_some()
+}
 
 pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     div()
@@ -26,9 +34,9 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                     Button::new("json-tree-mode")
                         .small()
                         .label("Tree")
-                        .selected(!view.json.show_raw)
+                        .selected(!view.inspector.json.show_raw)
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.json.show_raw = false;
+                            this.inspector.json.show_raw = false;
                             cx.notify();
                         })),
                 )
@@ -36,14 +44,14 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                     Button::new("json-raw-mode")
                         .small()
                         .label("Raw")
-                        .selected(view.json.show_raw)
+                        .selected(view.inspector.json.show_raw)
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.json.show_raw = true;
+                            this.inspector.json.show_raw = true;
                             cx.notify();
                         })),
                 ),
         )
-        .children((!view.json.show_raw).then(|| {
+        .children((!view.inspector.json.show_raw).then(|| {
             div()
                 .flex()
                 .gap_2()
@@ -53,7 +61,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                         .ghost()
                         .label("Expand all")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.json.expand_all();
+                            this.inspector.json.expand_all();
                             cx.notify();
                         })),
                 )
@@ -63,21 +71,48 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                         .ghost()
                         .label("Collapse all")
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.json.collapse_all();
+                            this.inspector.json.collapse_all();
                             cx.notify();
                         })),
                 )
+        }))
+        .children(view.inspector.json.show_raw.then(|| {
+            let copyable = view
+                .explorer
+                .selected
+                .and_then(|index| view.explorer.topics.nodes.get(index))
+                .and_then(|node| node.latest.as_ref())
+                .is_some_and(raw_copyable);
+            Button::new("json-raw-copy")
+                .disabled(!copyable)
+                .ghost()
+                .xsmall()
+                .icon(IconName::Copy)
+                .accessibility_label("Copy raw JSON")
+                .tooltip("Copy raw JSON")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    let text = this
+                        .explorer
+                        .selected
+                        .and_then(|index| this.explorer.topics.nodes.get(index))
+                        .and_then(|node| node.latest.as_ref())
+                        .filter(|message| raw_copyable(message))
+                        .and_then(|message| crate::payload::text_preview(message));
+                    if let Some(text) = text {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_owned()));
+                    }
+                }))
         }))
 }
 
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     uniform_list(
-        format!("json-rows-{}", view.selected_topic.unwrap_or_default()),
-        view.json.rows.len(),
+        format!("json-rows-{}", view.explorer.selected.unwrap_or_default()),
+        view.inspector.json.rows.len(),
         cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
             range
                 .map(|index| {
-                    let row = &this.json.rows[index];
+                    let row = &this.inspector.json.rows[index];
                     let path = row.path.clone();
                     let copy_path = row.path.clone();
                     let color = type_color(row.kind);
@@ -98,7 +133,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                             row.cursor_pointer()
                                 .hover(|style| style.bg(cx.theme().muted))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.json.toggle(&path);
+                                    this.inspector.json.toggle(&path);
                                     cx.notify();
                                 }))
                         })
@@ -160,7 +195,9 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         .tooltip("Copy value or section")
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
-                                            if let Some(text) = this.json.copy_value(&copy_path) {
+                                            if let Some(text) =
+                                                this.inspector.json.copy_value(&copy_path)
+                                            {
                                                 cx.write_to_clipboard(
                                                     gpui::ClipboardItem::new_string(text),
                                                 );

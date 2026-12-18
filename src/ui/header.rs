@@ -1,7 +1,7 @@
 use gpui::{Context, div, prelude::*, px, rgb};
 
 use super::MqttOxide;
-use crate::mqtt::ConnectionState;
+use crate::model::ConnectionState;
 use gpui_component::{
     ActiveTheme, Disableable, IconName,
     button::{Button, ButtonVariants},
@@ -9,8 +9,8 @@ use gpui_component::{
 
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let menu_open = view.menu_open;
-    let active = view.connection_state.is_active();
-    let status_color = match &view.connection_state {
+    let active = view.connection.state().is_active();
+    let status_color = match &view.connection.state() {
         ConnectionState::Connected { .. } => 0x4ade80,
         ConnectionState::Connecting | ConnectionState::Subscribing => 0x60a5fa,
         ConnectionState::Reconnecting(_) => 0xfbbf24,
@@ -94,7 +94,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
-                                .child(view.connection_state.label()),
+                                .child(view.connection.state().label()),
                         ),
                 )
                 .child(
@@ -103,7 +103,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .disabled(selected.is_none() && !active)
                         .label(if active {
                             "Disconnect"
-                        } else if matches!(view.connection_state, ConnectionState::Failed(_)) {
+                        } else if matches!(*view.connection.state(), ConnectionState::Failed(_)) {
                             "Retry"
                         } else {
                             "Connect"

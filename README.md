@@ -13,6 +13,30 @@ Early development. Publishing and message history are not implemented yet.
 - Integer, float, and string detection with value copy controls.
 - Text and hex payload views, with automatic reconnection after transient failures.
 
+## Linux build dependencies
+
+GPUI needs a C/C++ toolchain and some system development libraries.
+
+Fedora:
+
+```sh
+sudo dnf install gcc gcc-c++ clang cmake pkgconf-pkg-config \
+  freetype-devel fontconfig-devel libxcb-devel libxkbcommon-devel \
+  libxkbcommon-x11-devel wayland-devel openssl-devel alsa-lib-devel \
+  vulkan-loader-devel
+```
+
+Debian/Ubuntu:
+
+```sh
+sudo apt install build-essential clang cmake pkg-config \
+  libfreetype-dev libfontconfig-dev libxcb1-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libssl-dev libasound2-dev \
+  libvulkan-dev
+```
+
+The list may need adjusting for your GPUI version. If the build reports another missing library, install its `-devel`/`-dev` package.
+
 ## Run
 
 With Rust and Cargo installed:

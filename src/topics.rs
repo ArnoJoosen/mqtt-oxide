@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use crate::mqtt::ReceivedMessage;
+use crate::model::ReceivedMessage;
 
 const MAX_NODES: usize = 20_000;
 const MAX_DEPTH: usize = 128;
@@ -70,6 +70,7 @@ impl TopicStore {
         let new_topic =
             missing > 0 || parent.is_some_and(|index| self.nodes[index].latest.is_none());
         let added_name_bytes = missing_label_bytes * 2
+            + missing * std::mem::size_of::<Option<usize>>()
             + if new_topic {
                 message.topic.len() * 2
             } else {
@@ -136,6 +137,10 @@ impl TopicStore {
     }
 
     pub fn topic_path(&self, index: usize) -> Option<String> {
+        let node = self.nodes.get(index)?;
+        if let Some(topic) = &node.topic {
+            return Some(topic.clone());
+        }
         let mut parts = Vec::new();
         let mut current = Some(index);
         while let Some(index) = current {
@@ -271,8 +276,8 @@ mod tests {
         for index in 0..600 {
             store.ingest(ReceivedMessage {
                 topic: format!("topic-{index}"),
-                payload: vec![b'x'; crate::mqtt::PREVIEW_BYTES],
-                original_size: crate::mqtt::PREVIEW_BYTES,
+                payload: vec![b'x'; crate::model::PREVIEW_BYTES],
+                original_size: crate::model::PREVIEW_BYTES,
                 qos: 0,
                 retained: false,
             });
