@@ -1,6 +1,7 @@
 use gpui::{App, Context, Entity, EventEmitter, Focusable, Window, div, prelude::*};
 
 use super::scale::rem;
+use super::style::{self, StyleExt};
 
 use crate::model::ConnectionProfile;
 use gpui_component::{
@@ -49,7 +50,7 @@ impl ProfileEditor {
             }),
             port: cx.new(|cx| {
                 InputState::new(window, cx)
-                    .placeholder("1883")
+                    .placeholder(crate::config::DEFAULT_PORT.to_string())
                     .default_value(draft.port.to_string())
             }),
             username: cx.new(|cx| {
@@ -124,10 +125,11 @@ fn field(label: &'static str, input: &Entity<InputState>, cx: &App) -> gpui::Div
 
 impl Render for ProfileEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().width < rem(420.0).to_pixels(window.rem_size());
+        let compact = super::scale::content_width(window)
+            < rem(style::EDITOR_COMPACT_BELOW).to_pixels(window.rem_size());
         div()
             .id("profile-editor")
-            .w(rem(680.0))
+            .w(rem(style::EDITOR_WIDTH))
             .max_w_full()
             .max_h_full()
             .overflow_y_scroll()
@@ -136,11 +138,10 @@ impl Render for ProfileEditor {
             .flex_col()
             .gap_3()
             .p_5()
-            .rounded_lg()
-            .border_1()
-            .border_color(cx.theme().border)
+            .rounded_surface()
+            .outline(cx)
             .bg(cx.theme().background)
-            .shadow_lg()
+            .floating_shadow()
             .tab_group()
             .on_action(cx.listener(|this, _: &Enter, _, cx| this.save(cx)))
             .on_action(cx.listener(|_, _: &Escape, _, cx| cx.emit(ProfileEvent::Cancel)))
@@ -151,11 +152,15 @@ impl Render for ProfileEditor {
                     cx.stop_propagation();
                 }
             }))
-            .child(div().text_size(rem(20.0)).child(if self.editing {
-                "Edit connection"
-            } else {
-                "Add connection"
-            }))
+            .child(
+                div()
+                    .text_size(rem(style::TEXT_DIALOG_TITLE))
+                    .child(if self.editing {
+                        "Edit connection"
+                    } else {
+                        "Add connection"
+                    }),
+            )
             .child(field("Profile name", &self.name, cx))
             .child(
                 div()
@@ -166,10 +171,9 @@ impl Render for ProfileEditor {
                         field("Broker host (without mqtt://)", &self.host, cx)
                             .when(!compact, |field| field.flex_1()),
                     )
-                    .child(
-                        field("Port", &self.port, cx)
-                            .when(!compact, |field| field.w(rem(112.0)).flex_shrink_0()),
-                    ),
+                    .child(field("Port", &self.port, cx).when(!compact, |field| {
+                        field.w(rem(style::EDITOR_LABEL_WIDTH)).flex_shrink_0()
+                    })),
             )
             .child(
                 Checkbox::new("profile-tls")

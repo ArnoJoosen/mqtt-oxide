@@ -8,6 +8,7 @@ use gpui_component::{
     scroll::ScrollableElement,
 };
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, avatar, scale::rem};
 
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
@@ -29,30 +30,29 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         .flex()
         .items_start()
         .justify_center()
-        .pt(rem(56.0))
+        .pt(rem(style::MANAGER_TOP_OFFSET))
         .px_4()
         .bg(gpui::rgba(0x000000a0))
         .child(
             div()
                 .id("connection-manager")
-                .w(relative(0.9))
-                .max_w(rem(460.0))
-                .max_h(relative(0.85))
+                .w(relative(style::DIALOG_WIDTH_RATIO))
+                .max_w(rem(style::MANAGER_MAX_WIDTH))
+                .max_h(relative(style::DIALOG_MAX_HEIGHT_RATIO))
                 .flex()
                 .flex_col()
                 .gap_3()
                 .p_4()
-                .rounded_lg()
-                .border_1()
-                .border_color(cx.theme().border)
+                .rounded_surface()
+                .outline(cx)
                 .bg(cx.theme().popover)
-                .shadow_lg()
+                .floating_shadow()
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().text_size(rem(18.0)).child("Connections"))
+                        .child(div().text_title().child("Connections"))
                         .child(
                             Button::new("close-connection-manager")
                                 .ghost()
@@ -91,14 +91,13 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .id(format!("manage-{id}"))
                                 .px_2()
                                 .py_1()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(cx.theme().border)
+                                .rounded_control()
+                                .outline(cx)
                                 .hover(|style| style.bg(cx.theme().accent))
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(avatar::avatar(id, 28.0, cx))
+                                .child(avatar::avatar(id, style::AVATAR_LARGE, cx))
                                 .child(
                                     div()
                                         .id(format!("manage-open-{id}"))
@@ -116,7 +115,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                                 .child(profile.name.clone())
                                                 .children(open.then(|| {
                                                     div()
-                                                        .text_size(rem(10.0))
+                                                        .text_caption()
                                                         .text_color(cx.theme().success)
                                                         .child("open")
                                                 })),

@@ -19,3 +19,7 @@ serde_json = { version = "1.0.157", features = ["arbitrary_precision", "preserve
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[dev-dependencies]
+# Headless windows for layout tests.
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

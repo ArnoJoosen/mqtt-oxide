@@ -3,18 +3,16 @@
 use gpui::{Context, Div, ElementId, Stateful, div, prelude::*};
 use gpui_component::{ActiveTheme, Icon, IconName, Sizable, input::Input};
 
-use super::{MqttOxide, SettingsSection, avatar, scale::rem};
-use crate::model::Appearance;
-
-/// Distance from the top of a toolbar button to its dropdown.
-pub(super) const MENU_TOP: f32 = 30.0;
+use super::style::{self, StyleExt};
+use super::{MqttOxide, SettingsSection, avatar, scale::rem, tabs};
+use crate::{config::QUICK_LIST_LENGTH, model::Appearance};
 
 /// Shared look of the small dropdown panels.
 fn menu_panel(id: &'static str, width: f32, cx: &Context<MqttOxide>) -> Stateful<Div> {
     div()
         .id(id)
         .w(rem(width))
-        .max_h(rem(360.0))
+        .max_h(rem(style::MENU_MAX_HEIGHT))
         .overflow_y_scroll()
         .occlude()
         .flex()
@@ -22,11 +20,10 @@ fn menu_panel(id: &'static str, width: f32, cx: &Context<MqttOxide>) -> Stateful
         .p_1()
         .gap_0p5()
         .text_xs()
-        .rounded_md()
-        .border_1()
-        .border_color(cx.theme().border)
+        .rounded_control()
+        .outline(cx)
         .bg(cx.theme().popover)
-        .shadow_lg()
+        .floating_shadow()
 }
 
 fn menu_row(
@@ -39,7 +36,7 @@ fn menu_row(
         .id(id)
         .px_2()
         .py_0p5()
-        .rounded_md()
+        .rounded_control()
         .cursor_pointer()
         .flex()
         .items_center()
@@ -48,7 +45,7 @@ fn menu_row(
         .hover(|style| style.bg(cx.theme().accent))
         .child(
             div()
-                .w(rem(12.0))
+                .w(rem(style::MENU_TICK_WIDTH))
                 .flex_shrink_0()
                 .children(selected.then(|| Icon::new(gpui_kit_assets::IconName::Check).xsmall())),
         )
@@ -61,7 +58,7 @@ fn action_row(id: &'static str, label: &'static str, cx: &Context<MqttOxide>) ->
         .id(id)
         .px_2()
         .py_0p5()
-        .rounded_md()
+        .rounded_control()
         .cursor_pointer()
         .hover(|style| style.bg(cx.theme().accent))
         .child(label)
@@ -78,7 +75,7 @@ fn section_row(
         .id(id)
         .px_2()
         .py_0p5()
-        .rounded_md()
+        .rounded_control()
         .cursor_pointer()
         .flex()
         .items_center()
@@ -93,7 +90,7 @@ fn menu_heading(text: &'static str, cx: &Context<MqttOxide>) -> impl IntoElement
     div()
         .px_2()
         .pt_0p5()
-        .text_size(rem(10.0))
+        .text_caption()
         .text_color(cx.theme().muted_foreground)
         .child(text)
 }
@@ -118,25 +115,24 @@ pub(super) fn settings_menu(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> im
     };
     div()
         .absolute()
-        .top(rem(MENU_TOP))
+        .top(rem(style::MENU_TOP))
         .left_0()
         .flex()
         .items_start()
         .gap_1()
         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-            this.settings_menu_open = false;
-            this.settings_section = None;
+            this.close_menus();
             cx.notify();
         }))
         .child(
-            menu_panel("settings-menu", 130.0, cx)
+            menu_panel("settings-menu", style::SETTINGS_MENU_WIDTH, cx)
                 .child(menu_heading("Settings", cx))
                 .child(
                     div()
                         .id("settings-connections")
                         .px_2()
                         .py_0p5()
-                        .rounded_md()
+                        .rounded_control()
                         .cursor_pointer()
                         .hover(|style| style.bg(cx.theme().accent))
                         .child("Connections")
@@ -154,7 +150,7 @@ fn theme_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElemen
     let dark = cx.theme().is_dark();
     let current = cx.theme().theme_name().to_string();
     let themes = super::theme::available(cx.theme().mode, cx);
-    menu_panel("theme-panel", 150.0, cx)
+    menu_panel("theme-panel", style::THEME_MENU_WIDTH, cx)
         .child(menu_heading("Appearance", cx))
         .children(
             [
@@ -189,19 +185,67 @@ fn theme_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElemen
         }))
 }
 
-/// Most connections the quick picker lists: the latest ones used, or search matches.
-const QUICK_LIST: usize = 4;
+/// The tabs that do not fit in the bar, with their state; picking one switches to it.
+pub(super) fn tab_list_panel(
+    view: &MqttOxide,
+    hidden: &[usize],
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement + use<> {
+    menu_panel("tab-list-menu", style::QUICK_MENU_WIDTH, cx)
+        .child(menu_heading("More tabs", cx))
+        .children(hidden.iter().map(|&index| {
+            let tab = &view.tabs[index];
+            div()
+                .id(("tab-row", tab.workspace.id))
+                .debug_selector(move || format!("tab-row-{index}"))
+                .px_2()
+                .py_1()
+                .rounded_control()
+                .cursor_pointer()
+                .hover(|style| style.bg(cx.theme().accent))
+                .flex()
+                .items_center()
+                .gap_2()
+                .children(
+                    tab.workspace
+                        .profile_id
+                        .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(view.tab_name(tab)),
+                )
+                .child(
+                    div()
+                        .size(rem(style::STATUS_DOT))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(tabs::status_color(tab.workspace.connection.state(), cx)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.select_tab(index, cx)))
+        }))
+}
 
-/// Quick picker from the "+" button: the last few connections used and a search box that
-/// reaches all of them. Editing and deleting happen in the full connection manager.
-pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
+/// Quick picker from the "+" button: the last few connections used that are not open yet, and
+/// a search box that reaches all of them. Editing and deleting happen in the full connection manager.
+pub(super) fn quick_open_panel(
+    view: &MqttOxide,
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement + use<> {
     let mut profiles = view.visible_profiles(cx, true);
     let total = view.profiles.profiles.len();
     let searching = !view.profile_filter.read(cx).value().trim().is_empty();
-    let hidden = profiles.len().saturating_sub(QUICK_LIST);
-    profiles.truncate(QUICK_LIST);
+    if !searching {
+        // Open connections are reached through their tabs.
+        profiles.retain(|profile| !view.is_open(profile.id));
+    }
+    let hidden = profiles.len().saturating_sub(QUICK_LIST_LENGTH);
+    profiles.truncate(QUICK_LIST_LENGTH);
     let heading = if searching { "Matches" } else { "Recent" };
-    menu_panel("quick-open", 220.0, cx)
+    menu_panel("quick-open", style::QUICK_MENU_WIDTH, cx)
         .child(
             div()
                 .p_1()
@@ -220,26 +264,27 @@ pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) ->
                 .px_2()
                 .py_1()
                 .text_color(cx.theme().muted_foreground)
-                .child("No matching connections.")
+                .child(if searching {
+                    "No matching connections."
+                } else {
+                    "All connections are already open."
+                })
         }))
         .children(profiles.into_iter().map(|profile| {
             let id = profile.id;
-            let open = view
-                .tabs
-                .iter()
-                .any(|tab| tab.workspace.profile_id == Some(id));
+            let open = view.is_open(id);
             div()
                 .id(format!("quick-{id}"))
                 .px_2()
                 .py_0p5()
-                .rounded_md()
+                .rounded_control()
                 .cursor_pointer()
                 .hover(|style| style.bg(cx.theme().accent))
                 .when(open, |row| row.bg(cx.theme().accent))
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(avatar::avatar(id, 22.0, cx))
+                .child(avatar::avatar(id, style::AVATAR_MEDIUM, cx))
                 .child(
                     div()
                         .min_w_0()
@@ -248,7 +293,7 @@ pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) ->
                         .child(profile.name.clone())
                         .child(
                             div()
-                                .text_size(rem(10.0))
+                                .text_caption()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(format!(
                                     "{}:{}{}",
@@ -263,7 +308,7 @@ pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) ->
         .children((hidden > 0).then(|| {
             div()
                 .px_2()
-                .text_size(rem(10.0))
+                .text_caption()
                 .text_color(cx.theme().muted_foreground)
                 .child(format!("{hidden} more – search to find them"))
         }))
@@ -271,8 +316,7 @@ pub(super) fn quick_open_panel(view: &MqttOxide, cx: &mut Context<MqttOxide>) ->
             div()
                 .mt_1()
                 .pt_1()
-                .border_t_1()
-                .border_color(cx.theme().border)
+                .divider_top(cx)
                 .flex()
                 .flex_col()
                 .gap_0p5()

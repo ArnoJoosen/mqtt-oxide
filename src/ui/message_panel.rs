@@ -1,5 +1,6 @@
 use gpui::{Context, div, prelude::*};
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, json_view, scale::rem, value_style::type_color};
 use crate::payload::{self, is_scalar, scalar_value, text_preview};
 use gpui_component::{
@@ -50,15 +51,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .flex_col()
                 .gap_2()
                 .p_4()
-                .border_b_1()
-                .border_color(cx.theme().border)
+                .divider_bottom(cx)
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_size(rem(18.0)).child("Message inspector"))
+                        .child(div().text_title().child("Message inspector"))
                         .child(
                             div()
                                 .flex()
@@ -159,8 +159,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .justify_between()
                 .px_4()
                 .py_2()
-                .border_b_1()
-                .border_color(cx.theme().border)
+                .divider_bottom(cx)
                 .child(
                     div()
                         .flex()
@@ -208,7 +207,11 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     .justify_center()
                     .gap_2()
                     .p_6()
-                    .child(div().text_size(rem(22.0)).child("Your messages, in detail"))
+                    .child(
+                        div()
+                            .text_size(rem(style::TEXT_DISPLAY))
+                            .child("Your messages, in detail"),
+                    )
                     .child(
                         div()
                             .text_sm()

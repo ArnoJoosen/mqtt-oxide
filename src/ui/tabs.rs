@@ -1,42 +1,54 @@
-use gpui::{Context, div, prelude::*};
+use gpui::{App, Context, Hsla, MouseDownEvent, Window, div, prelude::*};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
     button::{Button, ButtonVariants},
 };
 
-use super::{MqttOxide, avatar, menus, scale::rem};
+use super::style::{self, StyleExt};
+use super::{Menu, MqttOxide, avatar, bar_layout::TabSplit, menus, scale::rem};
 use crate::model::ConnectionState;
 
 /// One tab per open connection, with a "+" button to open another. Meant to sit inside
 /// the header bar.
-pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
+pub(super) fn render(
+    view: &MqttOxide,
+    split: &TabSplit,
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement {
+    let TabSplit { visible, hidden } = split;
     div()
         .min_w_0()
         .flex()
         .items_center()
         .gap_1()
-        .children(view.tabs.iter().enumerate().map(|(index, tab)| {
+        .child(tab_strip(view, visible, cx))
+        .children((!hidden.is_empty()).then(|| tab_list_button(view, hidden, cx)))
+        .child(new_tab_button(view, cx))
+}
+
+fn tab_strip(view: &MqttOxide, visible: &[usize], cx: &mut Context<MqttOxide>) -> impl IntoElement {
+    div()
+        .id("tab-strip")
+        .debug_selector(|| "tab-strip".into())
+        .min_w_0()
+        .flex()
+        .items_center()
+        .gap_1()
+        .overflow_hidden()
+        .children(visible.iter().map(|&index| {
+            let tab = &view.tabs[index];
             let selected = index == view.active_tab;
-            let name = tab
-                .workspace
-                .profile_id
-                .and_then(|id| view.profile(id))
-                .map_or("Connection".to_owned(), |profile| profile.name.clone());
-            let theme = cx.theme();
-            let dot = match tab.workspace.connection.state() {
-                ConnectionState::Connected { .. } => theme.success,
-                ConnectionState::Connecting | ConnectionState::Subscribing => theme.info,
-                ConnectionState::Reconnecting(_) => theme.warning,
-                ConnectionState::Failed(_) => theme.danger,
-                ConnectionState::Disconnected => theme.muted_foreground,
-            };
+            let name = view.tab_name(tab);
+            let dot = status_color(tab.workspace.connection.state(), cx);
             div()
                 .id(("tab", tab.workspace.id))
-                .h(rem(28.0))
-                .max_w(rem(200.0))
+                .debug_selector(move || format!("tab-{index}"))
+                .h(rem(style::CONTROL_HEIGHT))
+                .min_w_0()
+                .max_w(rem(style::TAB_MAX_WIDTH))
                 .pl_2()
                 .pr_1()
-                .rounded_md()
+                .rounded_control()
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -50,10 +62,16 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .children(
                     tab.workspace
                         .profile_id
-                        .map(|id| avatar::avatar(id, 16.0, cx)),
+                        .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
                 )
-                .child(div().min_w_0().overflow_hidden().child(name))
-                .child(div().size(rem(8.0)).flex_shrink_0().rounded_full().bg(dot))
+                .child(div().min_w_0().truncate().child(name))
+                .child(
+                    div()
+                        .size(rem(style::STATUS_DOT))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(dot),
+                )
                 .child(
                     Button::new(("close-tab", tab.workspace.id))
                         .ghost()
@@ -67,38 +85,100 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.active_tab = index;
-                    cx.notify();
+                    this.select_tab(index, cx);
                 }))
         }))
+}
+
+fn new_tab_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
+    div()
+        .debug_selector(|| "new-tab".into())
+        .relative()
+        .flex_shrink_0()
+        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            this.menu_open_at_press = Some(this.open_menu == Some(Menu::QuickOpen));
+        }))
         .child(
-            div()
-                .relative()
-                .flex_shrink_0()
-                .child(
-                    Button::new("new-tab")
-                        .ghost()
-                        .small()
-                        .icon(IconName::Plus)
-                        .accessibility_label("Open connection")
-                        .tooltip("Open connection")
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.toggle_quick_open(window, cx)),
-                        ),
-                )
-                .children(view.quick_open.then(|| {
-                    gpui::deferred(
-                        div()
-                            .absolute()
-                            .top(rem(menus::MENU_TOP))
-                            .left_0()
-                            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                                this.quick_open = false;
-                                cx.notify();
-                            }))
-                            .child(menus::quick_open_panel(view, cx)),
-                    )
-                    .with_priority(1)
+            Button::new("new-tab")
+                .ghost()
+                .small()
+                .icon(IconName::Plus)
+                .accessibility_label("Open connection")
+                .tooltip("Open connection")
+                .on_click(cx.listener(|this, event, window, cx| {
+                    this.toggle_menu(Menu::QuickOpen, event, window, cx)
                 })),
         )
+        .children((view.open_menu == Some(Menu::QuickOpen)).then(|| {
+            dropdown(
+                menus::quick_open_panel(view, cx),
+                cx.listener(|this, _, _, cx| {
+                    this.close_menus();
+                    cx.notify();
+                }),
+            )
+        }))
+}
+
+/// Shows how many tabs do not fit in the bar, and lists them.
+fn tab_list_button(
+    view: &MqttOxide,
+    hidden: &[usize],
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement {
+    div()
+        .debug_selector(|| "tab-list".into())
+        .relative()
+        .flex_shrink_0()
+        .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+            this.menu_open_at_press = Some(this.open_menu == Some(Menu::MoreTabs));
+        }))
+        .child(
+            Button::new("tab-list")
+                .ghost()
+                .small()
+                .icon(IconName::ChevronDown)
+                .label(hidden.len().to_string())
+                .accessibility_label("Show more tabs")
+                .tooltip("Show more tabs")
+                .on_click(cx.listener(|this, event, window, cx| {
+                    this.toggle_menu(Menu::MoreTabs, event, window, cx)
+                })),
+        )
+        .children((view.open_menu == Some(Menu::MoreTabs)).then(|| {
+            dropdown(
+                menus::tab_list_panel(view, hidden, cx),
+                cx.listener(|this, _, _, cx| {
+                    this.close_menus();
+                    cx.notify();
+                }),
+            )
+        }))
+}
+
+/// Places a menu under its button, moved left if it would run off the window.
+fn dropdown(
+    panel: impl IntoElement,
+    on_click_outside: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    gpui::deferred(
+        div().absolute().top(rem(style::MENU_TOP)).left_0().child(
+            gpui::anchored()
+                .snap_to_window()
+                .child(div().on_mouse_down_out(on_click_outside).child(panel)),
+        ),
+    )
+    .with_priority(1)
+}
+
+/// Colour of the dot that shows a connection's state.
+pub(super) fn status_color(state: &ConnectionState, cx: &App) -> Hsla {
+    let theme = cx.theme();
+    match state {
+        ConnectionState::Connected { .. } => theme.success,
+        ConnectionState::Connecting | ConnectionState::Subscribing => theme.info,
+        ConnectionState::Reconnecting(_) => theme.warning,
+        ConnectionState::Failed(_) => theme.danger,
+        ConnectionState::Disconnected => theme.muted_foreground,
+    }
 }

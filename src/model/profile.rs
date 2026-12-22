@@ -2,6 +2,8 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::config::{DEFAULT_HOST, DEFAULT_PORT};
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct ConnectionProfile {
     pub id: Uuid,
@@ -20,8 +22,8 @@ impl Default for ConnectionProfile {
         Self {
             id: Uuid::new_v4(),
             name: String::new(),
-            host: "localhost".into(),
-            port: 1883,
+            host: DEFAULT_HOST.into(),
+            port: DEFAULT_PORT,
             use_tls: false,
             username: String::new(),
             password: String::new(),

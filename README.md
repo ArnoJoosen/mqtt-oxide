@@ -48,7 +48,7 @@ With Rust and Cargo installed:
 cargo run
 ```
 
-The **+** in the tab bar shows your four most recently used connections and a search box that reaches all of them. The menu (top left) > **Connections…** (or **Manage connections…** in the picker) opens the connection manager, which lists every saved connection (most recently used first) with edit, delete and add. A saved connection opens in its own tab and connects straight away; open several to watch multiple brokers side by side. Use **Disconnect**/**Connect** to control the selected tab, and the **×** on a tab to close it. TLS uses the system CA store; custom CA files and client certificates are not supported yet.
+The **+** in the tab bar shows your four most recently used connections that are not open yet, and a search box that reaches all of them. The bar shows as many tabs as fit; an arrow with a number lists the others. The menu (top left) > **Connections…** (or **Manage connections…** in the picker) opens the connection manager, which lists every saved connection (most recently used first) with edit, delete and add. A saved connection opens in its own tab and connects straight away; open several (up to 8 at a time) to watch multiple brokers side by side. Use **Disconnect**/**Connect** to control the selected tab, and the **×** on a tab to close it. TLS uses the system CA store; custom CA files and client certificates are not supported yet.
 
 The client subscribes to `#` and `$SYS/#`. Topics appear as messages arrive, including retained messages sent by the broker. Messages are kept in memory, not saved to disk. Large payload previews and topic storage are bounded to limit memory use.
 
@@ -92,3 +92,10 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## Changing limits and looks
+
+These are fixed when the app is built, so rebuild after a change:
+
+- `src/config.rs`: limits, timeouts and defaults, such as the number of open connections, history length and memory use.
+- `src/ui/style.rs`: sizes, widths, borders and corner radii.

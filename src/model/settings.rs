@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::config::{DEFAULT_HISTORY_MINUTES, MAX_HISTORY_MINUTES, MAX_RECENT};
+
 /// Which colour mode the app uses.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -25,23 +27,21 @@ pub struct Settings {
     pub recent_profiles: Vec<Uuid>,
     /// Whether the activity side panel (message arrival timeline) is open.
     pub show_activity: bool,
-    /// How many minutes of message arrival times to keep (`None` = the default, 5).
+    /// How many minutes of message arrival times to keep (`None` = the default).
     pub activity_window_minutes: Option<u32>,
     /// Whether numeric payloads are recorded and drawn as a graph (off by default; it costs
     /// a little memory per message).
     pub plot_values: bool,
 }
 
-/// How many recently used connections are remembered.
-const MAX_RECENT: usize = 32;
-
-/// Choices offered for how long arrival history is kept, in minutes.
-pub const ACTIVITY_WINDOWS: [u32; 4] = [1, 5, 15, 60];
-
 impl Settings {
     /// How long arrival times are kept, in milliseconds.
     pub fn activity_window_ms(&self) -> u64 {
-        u64::from(self.activity_window_minutes.unwrap_or(5).clamp(1, 24 * 60)) * 60_000
+        u64::from(
+            self.activity_window_minutes
+                .unwrap_or(DEFAULT_HISTORY_MINUTES)
+                .clamp(1, MAX_HISTORY_MINUTES),
+        ) * 60_000
     }
 
     /// Moves a connection to the front of the recently used list.

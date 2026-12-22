@@ -1,23 +1,17 @@
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::model::ReceivedMessage;
+use crate::{
+    config::{
+        ARRIVAL_BUDGET, DEFAULT_HISTORY_MINUTES, MAX_ARRIVALS_PER_TOPIC, MAX_DEPTH, MAX_NODES,
+        MAX_NUMBER_BYTES, MAX_VALUES_PER_TOPIC, MIN_VISIBLE_HISTORY_MS, PAYLOAD_BUDGET,
+        SMALL_HISTORY, TOPIC_NAME_BUDGET, VALUE_BUDGET,
+    },
+    model::ReceivedMessage,
+};
 
-const MAX_NODES: usize = 20_000;
-const MAX_DEPTH: usize = 128;
-const TOPIC_NAME_BUDGET: usize = 16 * 1024 * 1024;
-const PAYLOAD_BUDGET: usize = 32 * 1024 * 1024;
-/// Arrival times kept per topic (8 bytes each); older ones are dropped first.
-pub const MAX_ARRIVALS_PER_TOPIC: usize = 2000;
 /// How long arrival times are kept unless a window is set.
-pub const DEFAULT_ARRIVAL_WINDOW_MS: u64 = 5 * 60 * 1000;
-/// Arrival times kept across all topics (about 2 MB).
-const ARRIVAL_BUDGET: usize = 250_000;
-/// Numeric values (time and value, 16 bytes each) kept per topic, only while plotting is on.
-/// Values older than the history window expire, except the newest one per topic.
-pub const MAX_VALUES_PER_TOPIC: usize = 2000;
-/// Numeric values kept across all topics (about 1.6 MB).
-const VALUE_BUDGET: usize = 100_000;
+const DEFAULT_ARRIVAL_WINDOW_MS: u64 = DEFAULT_HISTORY_MINUTES as u64 * 60_000;
 
 pub struct TopicNode {
     parent: Option<usize>,
@@ -65,7 +59,7 @@ pub fn covered_window(oldest: Option<u64>, now: u64, window_ms: u64) -> u64 {
     match oldest {
         Some(oldest) => now
             .saturating_sub(oldest)
-            .clamp(10_000.min(window_ms), window_ms),
+            .clamp(MIN_VISIBLE_HISTORY_MS.min(window_ms), window_ms),
         None => window_ms,
     }
 }
@@ -73,7 +67,7 @@ pub fn covered_window(oldest: Option<u64>, now: u64, window_ms: u64) -> u64 {
 /// A whole payload that is a plain number ("21", "-3.5", "1e3"), as used for plotting.
 pub fn parse_number(payload: &[u8]) -> Option<f64> {
     // Numbers are short; skip the UTF-8 check on large payloads.
-    if payload.len() > 64 {
+    if payload.len() > MAX_NUMBER_BYTES {
         return None;
     }
     std::str::from_utf8(payload)
@@ -100,8 +94,8 @@ impl TopicStore {
     /// When a budget is full, a topic with little history takes a point from the topic that
     /// holds the most, so quiet or new topics are not starved by busy ones.
     fn make_room_for_small_topic(&mut self, index: usize, wants_value: bool) {
-        const SMALL: usize = 32;
-        if self.arrival_count >= ARRIVAL_BUDGET && self.nodes[index].arrivals.len() < SMALL {
+        if self.arrival_count >= ARRIVAL_BUDGET && self.nodes[index].arrivals.len() < SMALL_HISTORY
+        {
             let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].arrivals.len());
             if let Some(i) = largest
                 && self.nodes[i].arrivals.pop_front().is_some()
@@ -109,7 +103,9 @@ impl TopicStore {
                 self.arrival_count -= 1;
             }
         }
-        if wants_value && self.value_count >= VALUE_BUDGET && self.nodes[index].values.len() < SMALL
+        if wants_value
+            && self.value_count >= VALUE_BUDGET
+            && self.nodes[index].values.len() < SMALL_HISTORY
         {
             let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].values.len());
             if let Some(i) = largest
@@ -455,8 +451,8 @@ mod tests {
         for index in 0..600 {
             store.ingest(ReceivedMessage {
                 topic: format!("topic-{index}"),
-                payload: vec![b'x'; crate::model::PREVIEW_BYTES],
-                original_size: crate::model::PREVIEW_BYTES,
+                payload: vec![b'x'; crate::config::PREVIEW_BYTES],
+                original_size: crate::config::PREVIEW_BYTES,
                 qos: 0,
                 retained: false,
             });

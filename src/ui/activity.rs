@@ -7,8 +7,9 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, scale::rem, timeline, value_plot};
-use crate::model::ACTIVITY_WINDOWS;
+use crate::config::HISTORY_CHOICES_MINUTES;
 use gpui_component::Selectable;
 
 /// Messages in the last `window_ms` before `now`.
@@ -73,9 +74,8 @@ pub(super) fn render(
                 .items_center()
                 .justify_between()
                 .p_4()
-                .border_b_1()
-                .border_color(cx.theme().border)
-                .child(div().text_size(rem(16.0)).child("Activity"))
+                .divider_bottom(cx)
+                .child(div().text_heading().child("Activity"))
                 .child(
                     Button::new("close-activity")
                         .ghost()
@@ -100,24 +100,21 @@ pub(super) fn render(
                         .flex_col()
                         .gap_1()
                         .child(div().text_xs().text_color(muted).child("Keep history for"))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .children(ACTIVITY_WINDOWS.map(|minutes| {
-                                    Button::new(("activity-window", minutes))
-                                        .xsmall()
-                                        .label(if minutes >= 60 {
-                                            format!("{}h", minutes / 60)
-                                        } else {
-                                            format!("{minutes}m")
-                                        })
-                                        .selected(minutes == window_minutes)
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.set_activity_window(minutes, cx)
-                                        }))
-                                })),
-                        ),
+                        .child(div().flex().gap_1().children(HISTORY_CHOICES_MINUTES.map(
+                            |minutes| {
+                                Button::new(("activity-window", minutes))
+                                    .xsmall()
+                                    .label(if minutes >= 60 {
+                                        format!("{}h", minutes / 60)
+                                    } else {
+                                        format!("{minutes}m")
+                                    })
+                                    .selected(minutes == window_minutes)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_activity_window(minutes, cx)
+                                    }))
+                            },
+                        ))),
                 )
                 .children(match node {
                     Some(node) if !node.arrivals.is_empty() => {
@@ -198,8 +195,7 @@ fn plot_section(
         .flex_col()
         .gap_2()
         .pt_3()
-        .border_t_1()
-        .border_color(cx.theme().border)
+        .divider_top(cx)
         .child(
             div()
                 .id("plot-values")
@@ -208,11 +204,12 @@ fn plot_section(
                 .gap_1()
                 .cursor_pointer()
                 .text_sm()
-                .child(div().w(rem(12.0)).text_color(muted).child(if enabled {
-                    "▾"
-                } else {
-                    "▸"
-                }))
+                .child(
+                    div()
+                        .w(rem(style::SECTION_ARROW_WIDTH))
+                        .text_color(muted)
+                        .child(if enabled { "▾" } else { "▸" }),
+                )
                 .child("Value graph")
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.set_plot_values(!enabled, cx);

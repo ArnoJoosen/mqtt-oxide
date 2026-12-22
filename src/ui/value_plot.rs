@@ -6,24 +6,24 @@ use std::collections::VecDeque;
 use gpui::{Context, div, prelude::*};
 use gpui_component::{ActiveTheme, chart::LineChart};
 
+use super::style::{self, StyleExt};
+use crate::config::GRAPH_POINTS;
+
 use super::{MqttOxide, scale::rem, timeline::duration_label};
 
-/// Number of evenly spaced samples across the window.
-const BUCKETS: usize = 72;
-
-/// Resamples (time, value) points onto `BUCKETS` evenly spaced times across the last
+/// Resamples (time, value) points onto `GRAPH_POINTS` evenly spaced times across the last
 /// `window_ms`, so the graph is proportional to time even when messages arrive irregularly.
 /// Each sample is the average of the values in its slice of time, or the previous sample when
 /// the slice has none; times before the first value are skipped.
 /// Returns (milliseconds before `now`, value).
 fn resample(values: &VecDeque<(u64, f64)>, now: u64, window_ms: u64) -> Vec<(u64, f64)> {
-    let window = window_ms.max(BUCKETS as u64);
+    let window = window_ms.max(GRAPH_POINTS as u64);
     let start = now.saturating_sub(window);
     let mut samples = Vec::new();
     let mut next = 0;
     let mut current = None;
-    for bucket in 0..BUCKETS {
-        let end = start + window * (bucket as u64 + 1) / BUCKETS as u64;
+    for bucket in 0..GRAPH_POINTS {
+        let end = start + window * (bucket as u64 + 1) / GRAPH_POINTS as u64;
         let (mut sum, mut count) = (0.0, 0u32);
         while next < values.len() && values[next].0 <= end {
             sum += values[next].1;
@@ -90,7 +90,7 @@ pub(super) fn render(
                 .child(format!("latest {latest}")),
         )
         .child(
-            div().h(rem(150.0)).w_full().child(
+            div().h(rem(style::PLOT_HEIGHT)).w_full().child(
                 LineChart::new(samples)
                     .x(|(label, _): &(String, f64)| label.clone())
                     .y(|(_, value): &(String, f64)| *value)
@@ -104,7 +104,7 @@ pub(super) fn render(
             div()
                 .flex()
                 .justify_between()
-                .text_size(rem(10.0))
+                .text_caption()
                 .text_color(muted)
                 .child(format!("min {low}"))
                 .child(format!("max {high}")),

@@ -1,13 +1,11 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::ExplorerState;
 use crate::{
+    config::{BATCH_MESSAGES, BATCH_TIME},
     model::{ConnectionProfile, ConnectionState},
     mqtt::Session,
 };
-
-const BATCH_MESSAGES: usize = 512;
-const BATCH_TIME: Duration = Duration::from_millis(8);
 
 /// Result of draining pending messages.
 pub struct PollOutcome {

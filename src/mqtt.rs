@@ -15,9 +15,10 @@ use rumqttc::{
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use crate::model::{ConnectionProfile, ConnectionState, PREVIEW_BYTES, ReceivedMessage};
-
-const MESSAGE_QUEUE: usize = 256;
+use crate::{
+    config,
+    model::{ConnectionProfile, ConnectionState, ReceivedMessage},
+};
 
 pub struct Session {
     pub receiver: Receiver<ReceivedMessage>,
@@ -30,7 +31,7 @@ impl Session {
     pub fn start(profile: &ConnectionProfile) -> Result<Self> {
         profile.validate_for_connection()?;
         let profile = profile.clone();
-        let (sender, receiver) = async_channel::bounded(MESSAGE_QUEUE);
+        let (sender, receiver) = async_channel::bounded(config::MESSAGE_QUEUE);
         let state = Arc::new(Mutex::new(ConnectionState::Connecting));
         let dropped = Arc::new(AtomicU64::new(0));
         let (stop, cancelled) = oneshot::channel();
@@ -103,9 +104,9 @@ fn set_state(state: &Mutex<ConnectionState>, next: ConnectionState) {
 fn options(profile: &ConnectionProfile) -> Result<MqttOptions> {
     let id = Uuid::new_v4().simple().to_string();
     let mut options = MqttOptions::new(format!("oxide-{}", &id[..16]), &profile.host, profile.port);
-    options.set_keep_alive(Duration::from_secs(30));
+    options.set_keep_alive(config::KEEP_ALIVE);
     options.set_clean_session(true);
-    options.set_max_packet_size(1024 * 1024, 1024 * 1024);
+    options.set_max_packet_size(config::MAX_PACKET_BYTES, config::MAX_PACKET_BYTES);
     if !profile.username.is_empty() {
         options.set_credentials(&profile.username, &profile.password);
     }
@@ -133,8 +134,10 @@ async fn run(
     mut cancelled: oneshot::Receiver<()>,
 ) {
     let (client, mut event_loop) = AsyncClient::new(options, 16);
-    event_loop.network_options.set_connection_timeout(10);
-    let mut retry_seconds = 1;
+    event_loop
+        .network_options
+        .set_connection_timeout(config::CONNECT_TIMEOUT_SECONDS);
+    let mut retry_seconds = config::RETRY_FIRST_SECONDS;
     let mut subscription_deadline = None;
 
     loop {
@@ -144,7 +147,7 @@ async fn run(
                 // Only flush an existing connection; stopping must never open a new socket.
                 if event_loop.network.is_some() {
                     let _ = client.try_disconnect();
-                    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+                    let _ = tokio::time::timeout(config::DISCONNECT_TIMEOUT, async {
                         loop {
                             match event_loop.poll().await {
                                 Ok(Event::Outgoing(Outgoing::Disconnect)) | Err(_) => break,
@@ -159,7 +162,7 @@ async fn run(
             _ = tokio::time::sleep_until(subscription_deadline.unwrap_or_else(||
                 tokio::time::Instant::now() + Duration::from_secs(86400))),
                 if subscription_deadline.is_some() => {
-                set_state(&state, ConnectionState::Failed("The broker did not acknowledge the topic subscriptions within 10 seconds.".into()));
+                set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", config::SUBSCRIBE_TIMEOUT_SECONDS)));
                 return;
             }
             result = event_loop.poll() => result,
@@ -168,7 +171,10 @@ async fn run(
         match result {
             Ok(Event::Incoming(Incoming::ConnAck(_))) => {
                 set_state(&state, ConnectionState::Subscribing);
-                subscription_deadline = Some(tokio::time::Instant::now() + Duration::from_secs(10));
+                subscription_deadline = Some(
+                    tokio::time::Instant::now()
+                        + Duration::from_secs(config::SUBSCRIBE_TIMEOUT_SECONDS),
+                );
                 if let Err(error) = client.try_subscribe_many([
                     SubscribeFilter::new("#".into(), QoS::AtLeastOnce),
                     SubscribeFilter::new("$SYS/#".into(), QoS::AtLeastOnce),
@@ -191,7 +197,7 @@ async fn run(
                     ));
                     return;
                 }
-                retry_seconds = 1;
+                retry_seconds = config::RETRY_FIRST_SECONDS;
                 let system_topics = matches!(
                     ack.return_codes.get(1),
                     Some(SubscribeReasonCode::Success(_))
@@ -202,7 +208,8 @@ async fn run(
                 let message = ReceivedMessage {
                     topic: publish.topic,
                     original_size: publish.payload.len(),
-                    payload: publish.payload[..publish.payload.len().min(PREVIEW_BYTES)].to_vec(),
+                    payload: publish.payload[..publish.payload.len().min(config::PREVIEW_BYTES)]
+                        .to_vec(),
                     qos: publish.qos as u8,
                     retained: publish.retain,
                 };
@@ -237,7 +244,7 @@ async fn run(
                     _ = &mut cancelled => { set_state(&state, ConnectionState::Disconnected); return; }
                     _ = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
                 }
-                retry_seconds = (retry_seconds * 2).min(30);
+                retry_seconds = (retry_seconds * 2).min(config::RETRY_MAX_SECONDS);
             }
         }
     }

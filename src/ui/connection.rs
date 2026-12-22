@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use gpui::Context;
 
 use super::MqttOxide;
@@ -36,7 +34,7 @@ impl MqttOxide {
             tab.poll_task = Some(cx.spawn(async move |entity, cx| {
                 loop {
                     cx.background_executor()
-                        .timer(Duration::from_millis(33))
+                        .timer(crate::config::POLL_INTERVAL)
                         .await;
                     match entity.update(cx, |this, cx| this.poll_tab(tab_id, cx)) {
                         Ok(true) => {}

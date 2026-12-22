@@ -1,4 +1,5 @@
 mod app;
+mod config;
 mod json;
 mod model;
 mod mqtt;

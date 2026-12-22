@@ -1,5 +1,6 @@
 use gpui::{Context, Pixels, div, prelude::*, uniform_list};
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, scale::rem};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
@@ -22,16 +23,14 @@ pub(super) fn render(
         .flex_col()
         .overflow_hidden()
         .bg(cx.theme().sidebar)
-        .border_r_1()
-        .border_color(cx.theme().border)
+        .divider_right(cx)
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
                 .p_4()
-                .border_b_1()
-                .border_color(cx.theme().border)
+                .divider_bottom(cx)
                 .child("Topics")
                 .child(
                     div()
@@ -86,12 +85,13 @@ pub(super) fn render(
                                     .id(row.node)
                                     .group("topic-row")
                                     .relative()
-                                    .h(rem(30.0))
+                                    .h(rem(style::TREE_ROW_HEIGHT))
                                     .w_full()
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .pl(rem(8.0 + row.depth.min(12) as f32 * 8.0))
+                                    .pl(rem(style::TREE_PADDING
+                                        + row.depth.min(12) as f32 * style::TREE_INDENT))
                                     .pr_2()
                                     .bg(if selected {
                                         cx.theme().accent
@@ -111,7 +111,7 @@ pub(super) fn render(
                                             .child(
                                                 div()
                                                     .id(("toggle-topic", row.node))
-                                                    .w(rem(16.0))
+                                                    .w(rem(style::TREE_ARROW_WIDTH))
                                                     .flex_shrink_0()
                                                     .child(if !has_children {
                                                         " "
@@ -214,8 +214,7 @@ pub(super) fn render(
                 .p_3()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
-                .border_t_1()
-                .border_color(cx.theme().border)
+                .divider_top(cx)
                 .child(format!(
                     "{} messages",
                     view.active().explorer.topics.message_count

@@ -180,7 +180,7 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
     let (port, worker) = broker(|mut stream| {
         acknowledge_connect(&mut stream)?;
         acknowledge_subscriptions(&mut stream, [1, 1])?;
-        for _ in 0..MESSAGE_QUEUE + 32 {
+        for _ in 0..config::MESSAGE_QUEUE + 32 {
             stream.write_all(b"\x30\x04\x00\x01ax")?;
         }
         assert_eq!(read_packet(&mut stream)?.0, 0xe0);
@@ -188,7 +188,7 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
     })?;
     let session = session(port)?;
     wait_until(|| session.dropped_messages() > 0)?;
-    assert_eq!(session.receiver.len(), MESSAGE_QUEUE);
+    assert_eq!(session.receiver.len(), config::MESSAGE_QUEUE);
     drop(session);
     worker.join().expect("broker thread panicked")?;
     Ok(())

@@ -1,6 +1,7 @@
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::{
+    config,
     model::{ProfileCollection, Settings},
     ui::{self, MqttOxide},
 };
@@ -10,7 +11,11 @@ pub fn run(profiles: ProfileCollection, settings: Settings) {
         .with_assets(gpui_kit_assets::AllAssets)
         .run(move |cx: &mut App| {
             ui::init(&settings, cx);
-            let bounds = Bounds::centered(None, size(px(900.0), px(600.0)), cx);
+            let bounds = Bounds::centered(
+                None,
+                size(px(config::WINDOW_WIDTH), px(config::WINDOW_HEIGHT)),
+                cx,
+            );
 
             cx.on_window_closed(|cx, _window_id| {
                 if cx.windows().is_empty() {

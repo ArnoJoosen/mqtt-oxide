@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use gpui::{Context, div, prelude::*, relative};
 use gpui_component::ActiveTheme;
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, scale::rem};
 
 /// Formats an elapsed time such as "4s", "3m 12s" or "2h 5m".
@@ -73,18 +74,18 @@ pub(super) fn render(
         .child(
             div()
                 .relative()
-                .h(rem(28.0))
+                .h(rem(style::CONTROL_HEIGHT))
                 .w_full()
-                .rounded_md()
+                .rounded_control()
                 .bg(cx.theme().muted)
                 .overflow_hidden()
                 .children(positions.into_iter().enumerate().map(|(index, position)| {
                     div()
                         .absolute()
-                        .top(rem(3.0))
-                        .bottom(rem(3.0))
+                        .top(rem(style::ARRIVAL_BAR_INSET))
+                        .bottom(rem(style::ARRIVAL_BAR_INSET))
                         .left(relative(position * 0.985))
-                        .w(rem(2.0))
+                        .w(rem(style::ARRIVAL_BAR_WIDTH))
                         .bg(if index == newest { newest_bar } else { bar })
                 })),
         )
@@ -92,7 +93,7 @@ pub(super) fn render(
             div()
                 .flex()
                 .justify_between()
-                .text_size(rem(10.0))
+                .text_caption()
                 .text_color(muted)
                 .child(format!("{} ago", duration_label(window_ms)))
                 .child("now"),

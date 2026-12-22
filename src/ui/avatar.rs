@@ -6,6 +6,7 @@ use gpui_component::ActiveTheme;
 use uuid::Uuid;
 
 use super::scale::rem;
+use super::style::{self, StyleExt};
 
 const GRID: usize = 5;
 
@@ -40,8 +41,8 @@ pub(super) fn avatar(id: Uuid, size: f32, cx: &gpui::App) -> impl IntoElement {
     div()
         .size(rem(size))
         .flex_shrink_0()
-        .p(rem(size * 0.12))
-        .rounded_md()
+        .p(rem(size * style::AVATAR_PADDING_RATIO))
+        .rounded_control()
         .bg(background)
         .flex()
         .flex_col()

@@ -1,5 +1,6 @@
 use gpui::{Context, div, prelude::*, uniform_list};
 
+use super::style::{self, StyleExt};
 use super::{MqttOxide, scale::rem, value_style::type_color};
 use gpui_component::{
     ActiveTheme, Disableable, IconName, Selectable, Sizable,
@@ -22,8 +23,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
         .gap_2()
         .px_4()
         .py_2()
-        .border_b_1()
-        .border_color(cx.theme().border)
+        .divider_bottom(cx)
         .child(
             div()
                 .flex()
@@ -125,7 +125,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     div()
                         .id(format!("json-node-{}", row.path))
                         .group("json-row")
-                        .h(rem(28.0))
+                        .h(rem(style::CONTROL_HEIGHT))
                         .w_full()
                         .flex()
                         .items_center()
@@ -151,10 +151,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().w(rem(row.depth as f32 * 16.0)).flex_shrink_0())
                                 .child(
                                     div()
-                                        .w(rem(14.0))
+                                        .w(rem(row.depth as f32 * style::JSON_INDENT))
+                                        .flex_shrink_0(),
+                                )
+                                .child(
+                                    div()
+                                        .w(rem(style::JSON_ARROW_WIDTH))
                                         .flex_shrink_0()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(if !row.expandable {
