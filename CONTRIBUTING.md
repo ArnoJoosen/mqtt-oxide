@@ -58,7 +58,7 @@ The result is in `dist/`. It only runs on systems at least as new as yours, so s
 
 ## CI
 
-Every pull request and every push to `main` or `develop` runs the unit tests and then builds the AppImage. You find it under **Artifacts** of the run. If a test fails, no AppImage is made.
+Every pull request and every push to `develop` runs the unit tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
 
 - GitHub: `.github/workflows/ci.yml`
 - Forgejo: `.forgejo/workflows/ci.yml`, needs an x86_64 runner with the label `docker`
