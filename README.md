@@ -95,7 +95,7 @@ cargo test
 
 ## AppImage
 
-A CI job builds a Linux x86_64 AppImage for every pull request and push to `main`, and can be started by hand. GitHub uses `.github/workflows/appimage.yml`; Forgejo uses `.forgejo/workflows/appimage.yml` and needs an x86_64 runner with the label `docker`. Download the file from the workflow run (Forgejo puts it in a zip), then:
+CI runs the unit tests and then builds a Linux x86_64 AppImage, for every pull request and push to `main`, or when started by hand. If a test fails, no AppImage or release is made. GitHub uses `.github/workflows/ci.yml`; Forgejo uses `.forgejo/workflows/ci.yml` and needs an x86_64 runner with the label `docker`. Download the file from the workflow run (Forgejo puts it in a zip), then:
 
 ```sh
 chmod +x MqttOxide-*.AppImage

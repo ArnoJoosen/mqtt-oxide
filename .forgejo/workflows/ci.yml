@@ -1,5 +1,5 @@
 # Forgejo reads this folder instead of .github/workflows. Keep the two in step.
-name: AppImage
+name: CI
 
 on:
   push:
@@ -13,9 +13,47 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_VERSION: v24.24.0
+  NODE_SHA256: e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
+
 jobs:
+  # Add other kinds of tests as jobs next to this one, and list them under `needs` of `appimage`.
+  unit-tests:
+    name: Unit tests
+    # Must match a label of your runner.
+    runs-on: docker
+    container:
+      image: ubuntu:22.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Unlike GitHub, Forgejo runs actions with the Node.js of the container.
+      - name: Install Git and Node.js
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils
+          curl -fsSL --retry 3 -o /tmp/node.tar.xz "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.xz"
+          echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum --check --quiet
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+          rm /tmp/node.tar.xz
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
+      - uses: https://data.forgejo.org/actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: tests-${{ hashFiles('Cargo.lock') }}
+      - name: Run unit tests
+        run: cargo test --locked
+
   appimage:
-    name: Linux x86_64
+    name: AppImage
+    needs: [unit-tests]
     # Must match a label of your runner.
     runs-on: docker
     # An old distribution, so the AppImage also runs on older systems.
@@ -26,34 +64,18 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Install build dependencies
+      # Unlike GitHub, Forgejo runs actions with the Node.js of the container.
+      - name: Install Git and Node.js
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends \
-            build-essential ca-certificates clang cmake curl file git jq pkg-config \
-            xz-utils zstd \
-            libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev \
-            libvulkan-dev libwayland-dev libxcb1-dev libxkbcommon-dev \
-            libxkbcommon-x11-dev
-
-      # Unlike GitHub, Forgejo runs actions with the Node.js of the container.
-      - name: Install Node.js
-        env:
-          NODE_VERSION: v24.24.0
-          NODE_SHA256: e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
-        run: |
+          apt-get install -y --no-install-recommends ca-certificates curl git xz-utils
           curl -fsSL --retry 3 -o /tmp/node.tar.xz "https://nodejs.org/dist/$NODE_VERSION/node-$NODE_VERSION-linux-x64.tar.xz"
           echo "$NODE_SHA256  /tmp/node.tar.xz" | sha256sum --check --quiet
           tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
           rm /tmp/node.tar.xz
-
       - uses: https://data.forgejo.org/actions/checkout@v7
-
-      - name: Install Rust
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
       - uses: https://data.forgejo.org/actions/cache@v5
         with:
           path: |
