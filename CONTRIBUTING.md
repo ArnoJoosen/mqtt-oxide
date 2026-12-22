@@ -1,0 +1,72 @@
+# Contributing
+
+1. Start your branch from `develop`.
+2. Run the checks below.
+3. Open the pull request against `develop`. `main` only holds released versions.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+## Linux libraries
+
+Fedora:
+
+```sh
+sudo dnf install gcc gcc-c++ clang cmake pkgconf-pkg-config \
+  freetype-devel fontconfig-devel libxcb-devel libxkbcommon-devel \
+  libxkbcommon-x11-devel wayland-devel openssl-devel alsa-lib-devel \
+  vulkan-loader-devel
+```
+
+Debian and Ubuntu:
+
+```sh
+sudo apt install build-essential clang cmake pkg-config \
+  libfreetype-dev libfontconfig-dev libxcb1-dev libxkbcommon-dev \
+  libxkbcommon-x11-dev libwayland-dev libssl-dev libasound2-dev \
+  libvulkan-dev
+```
+
+## Test data
+
+With [uv](https://docs.astral.sh/uv/) installed, this starts a local broker and publishes sample topics to it. Then connect the app to `localhost:1883`.
+
+```sh
+uvx --with paho-mqtt --with amqtt python scripts/publish_test.py --serve
+```
+
+Add `--help` for more options, such as using a broker that is already running.
+
+## Where to change things
+
+| File | Contains |
+|---|---|
+| `src/config.rs` | Limits, timeouts and defaults |
+| `src/ui/style.rs` | Sizes, widths and borders |
+| `src/ui/logo.svg`, `packaging/linux/mqttoxide.svg` | The logo in the app and the system icon; keep the shapes the same |
+
+## AppImage
+
+```sh
+packaging/linux/build-appimage.sh
+```
+
+The result is in `dist/`. It only runs on systems at least as new as yours, so share the one from CI instead.
+
+## CI
+
+Every pull request and every push to `main` or `develop` runs the unit tests and then builds the AppImage. You find it under **Artifacts** of the run. If a test fails, no AppImage is made.
+
+- GitHub: `.github/workflows/ci.yml`
+- Forgejo: `.forgejo/workflows/ci.yml`, needs an x86_64 runner with the label `docker`
+
+## Releases
+
+1. Set `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and commit both.
+2. Merge `develop` into `main`.
+3. Publish a GitHub release with the tag `v` plus that version, such as `v0.1.0`. CI adds the AppImage.
+
+On Forgejo, pushing the tag creates the release. CI stops if the tag and the version differ.

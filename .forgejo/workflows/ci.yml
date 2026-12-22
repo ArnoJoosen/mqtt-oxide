@@ -3,7 +3,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     # A version tag also creates a release with the AppImage.
     tags: ["v*"]
   pull_request:
