@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- A broker with three clients. The app icon in packaging/linux has the same shape. -->
+  <circle cx="12" cy="11" r="4"/>
+  <circle cx="5" cy="4" r="2"/>
+  <circle cx="19" cy="4" r="2"/>
+  <circle cx="12" cy="20" r="2"/>
+  <path d="M6.4 5.4l2.8 2.8M17.6 5.4l-2.8 2.8M12 15v3"/>
+</svg>

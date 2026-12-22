@@ -91,6 +91,8 @@ pub(super) const BANNER_TINT: f32 = 0.15;
 pub(super) const DIALOG_WIDTH_RATIO: f32 = 0.9;
 pub(super) const DIALOG_MAX_HEIGHT_RATIO: f32 = 0.85;
 pub(super) const WELCOME_MAX_WIDTH: f32 = 360.0;
+/// Logo on the start page.
+pub(super) const WELCOME_LOGO: f32 = 48.0;
 pub(super) const WELCOME_LIST_MAX_HEIGHT: f32 = 320.0;
 /// Width of the label column in the profile editor.
 pub(super) const EDITOR_LABEL_WIDTH: f32 = 112.0;

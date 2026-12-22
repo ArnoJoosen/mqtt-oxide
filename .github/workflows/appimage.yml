@@ -1,0 +1,77 @@
+name: AppImage
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The AppImage is added to the release.
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  appimage:
+    name: Linux x86_64
+    runs-on: ubuntu-latest
+    # An old distribution, so the AppImage also runs on older systems.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang cmake curl file git pkg-config \
+            libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev \
+            libvulkan-dev libwayland-dev libxcb1-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build AppImage
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: packaging/linux/build-appimage.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.AppImage
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Add to release
+    if: github.event_name == 'release'
+    needs: appimage
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/*.AppImage --clobber

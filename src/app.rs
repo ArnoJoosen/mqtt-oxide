@@ -26,6 +26,9 @@ pub fn run(profiles: ProfileCollection, settings: Settings) {
 
             cx.open_window(
                 WindowOptions {
+                    // Linux desktops find the window icon through the menu entry with this name.
+                    // Gear Lever derives that name from `Name=` in packaging/linux/mqtt_oxide.desktop.
+                    app_id: Some("mqtt_oxide".into()),
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
                         title: Some("MQTT Oxide".into()),

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Same shape as src/ui/logo.svg, on a tile. -->
+  <rect width="256" height="256" rx="56" fill="#3b4252"/>
+  <g transform="translate(39.2 39.2) scale(7.4)" fill="none" stroke="#eceff4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="11" r="4"/>
+    <circle cx="5" cy="4" r="2"/>
+    <circle cx="19" cy="4" r="2"/>
+    <circle cx="12" cy="20" r="2"/>
+    <path d="M6.4 5.4l2.8 2.8M17.6 5.4l-2.8 2.8M12 15v3"/>
+  </g>
+</svg>

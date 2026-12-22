@@ -93,6 +93,28 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+## AppImage
+
+A CI job builds a Linux x86_64 AppImage for every pull request and push to `main`, and can be started by hand. GitHub uses `.github/workflows/appimage.yml`; Forgejo uses `.forgejo/workflows/appimage.yml` and needs an x86_64 runner with the label `docker`. Download the file from the workflow run (Forgejo puts it in a zip), then:
+
+```sh
+chmod +x MqttOxide-*.AppImage
+./MqttOxide-*.AppImage
+```
+
+It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36) and a Vulkan driver. `packaging/linux/build-appimage.sh` builds the same file in `dist/`, but that one only runs on systems with the same glibc version as yours or newer.
+
+### App menu and window icon
+
+Add the AppImage to your app menu with [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever). On Wayland, the window and taskbar icon come from that menu entry; without one, the desktop shows a standard icon.
+
+### Releases
+
+Set `version` in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and commit both. The tag must be `v` plus that version, such as `v0.1.0`; otherwise the job stops.
+
+- **Forgejo:** push the tag (`git tag v0.1.0 && git push origin v0.1.0`). The job creates the release and adds the AppImage.
+- **GitHub:** publish a release with that tag. The job adds the AppImage to it.
+
 ## Changing limits and looks
 
 These are fixed when the app is built, so rebuild after a change:

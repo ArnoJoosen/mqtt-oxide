@@ -1,4 +1,4 @@
-use gpui::{Context, div, prelude::*, relative};
+use gpui::{Context, div, prelude::*, relative, svg};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
     button::{Button, ButtonVariants},
@@ -8,6 +8,9 @@ use gpui_component::{
 
 use super::style::{self, StyleExt};
 use super::{MqttOxide, avatar, scale::rem};
+
+/// The lines of the app icon, drawn in the text colour of the theme.
+const LOGO: &[u8] = include_bytes!("logo.svg");
 
 /// Shown when no connection tab is open: the saved connections and a button to add one.
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
@@ -28,6 +31,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .flex()
                 .flex_col()
                 .gap_3()
+                .child(
+                    div().flex().justify_center().child(
+                        svg()
+                            .data(LOGO)
+                            .size(rem(style::WELCOME_LOGO))
+                            .text_color(cx.theme().foreground),
+                    ),
+                )
                 .child(div().text_title().text_center().child("Open a connection"))
                 .child(
                     div()
