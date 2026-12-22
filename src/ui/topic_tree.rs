@@ -83,6 +83,7 @@ pub(super) fn render(
                                 let count = node.messages;
                                 div()
                                     .id(row.node)
+                                    .debug_selector(|| format!("topic-row-{}", row.node))
                                     .group("topic-row")
                                     .relative()
                                     .h(rem(style::TREE_ROW_HEIGHT))
@@ -160,6 +161,39 @@ pub(super) fn render(
                                             .bg(cx.theme().muted)
                                             .invisible()
                                             .group_hover("topic-row", |style| style.visible())
+                                            .flex()
+                                            .items_center()
+                                            .child(
+                                                div()
+                                                    .debug_selector(|| {
+                                                        format!("publish-to-{}", row.node)
+                                                    })
+                                                    .child(
+                                                        Button::new(("publish-topic", row.node))
+                                                            .ghost()
+                                                            .xsmall()
+                                                            .icon(gpui_kit_assets::IconName::Send)
+                                                            .accessibility_label(
+                                                                "Publish to this topic",
+                                                            )
+                                                            .tooltip("Publish to this topic")
+                                                            .on_click(cx.listener(
+                                                                move |this, _, window, cx| {
+                                                                    cx.stop_propagation();
+                                                                    if let Some(path) = this
+                                                                        .active()
+                                                                        .explorer
+                                                                        .topics
+                                                                        .topic_path(row.node)
+                                                                    {
+                                                                        this.publish_to(
+                                                                            path, window, cx,
+                                                                        );
+                                                                    }
+                                                                },
+                                                            )),
+                                                    ),
+                                            )
                                             .child(
                                                 Button::new(("copy-topic", row.node))
                                                     .ghost()

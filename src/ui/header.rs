@@ -113,7 +113,7 @@ pub(super) fn connect_label(state: &ConnectionState) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use gpui::{
         ClickEvent, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
         size,
@@ -127,7 +127,7 @@ mod tests {
     };
 
     /// A window with `open` tabs. Tabs are added directly, so nothing connects or is saved.
-    fn window_with_tabs(
+    pub(in crate::ui) fn window_with_tabs(
         open: usize,
         cx: &mut TestAppContext,
     ) -> (gpui::Entity<MqttOxide>, &mut VisualTestContext) {
@@ -149,6 +149,7 @@ mod tests {
                 view.tabs.push(Tab {
                     workspace: Workspace::new(index as u64 + 1, Some(id)),
                     poll_task: None,
+                    publish_form: None,
                 });
             }
             cx.notify();

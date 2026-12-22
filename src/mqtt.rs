@@ -1,9 +1,9 @@
 use std::{
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
@@ -12,18 +12,91 @@ use rumqttc::{
     AsyncClient, ConnectionError, Event, Incoming, MqttOptions, Outgoing, QoS, SubscribeFilter,
     SubscribeReasonCode, Transport,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 use uuid::Uuid;
 
 use crate::{
     config,
-    model::{ConnectionProfile, ConnectionState, ReceivedMessage},
+    model::{ConnectionProfile, ConnectionState, PublishRequest, PublishStatus, ReceivedMessage},
 };
+
+/// The message being published, or the last one. Only one is in progress at a time, so a
+/// reply from the broker always belongs to it.
+#[derive(Default)]
+struct Publishing {
+    status: PublishStatus,
+    qos: u8,
+    started: Option<Instant>,
+    /// Known once the message was written to the connection; 0 for QoS 0.
+    packet_id: Option<u16>,
+    /// The message timed out, so the networking thread must start a fresh connection.
+    /// Otherwise the MQTT library keeps waiting for it: a late reply could be taken for the
+    /// next message, and reusing its packet id would block all publishing.
+    reset_needed: bool,
+}
+
+impl Publishing {
+    fn sending(&self) -> bool {
+        self.status == PublishStatus::Sending
+    }
+
+    fn written(&mut self, packet_id: u16) {
+        if self.sending() && self.packet_id.is_none() {
+            self.packet_id = Some(packet_id);
+            if self.qos == 0 {
+                self.status = PublishStatus::Sent;
+            }
+        }
+    }
+
+    /// Handles the last reply of a QoS level: PubAck for 1, PubComp for 2.
+    fn confirmed(&mut self, qos: u8, packet_id: u16) {
+        if self.sending() && self.qos == qos && self.packet_id == Some(packet_id) {
+            self.status = PublishStatus::Confirmed;
+        }
+    }
+
+    fn fail(&mut self, reason: &str) {
+        if self.sending() {
+            self.status = PublishStatus::Failed(reason.into());
+        }
+    }
+}
+
+/// State shared between the UI and the networking thread.
+#[derive(Default)]
+struct Outbox {
+    /// Set by the networking thread once it is ready.
+    client: OnceLock<AsyncClient>,
+    publishing: Mutex<Publishing>,
+    /// Wakes the networking thread when `reset_needed` is set.
+    timed_out: Notify,
+}
+
+impl Outbox {
+    fn publishing(&self) -> MutexGuard<'_, Publishing> {
+        self.publishing
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    /// Waits until the connection has to be replaced. Ignores a wake-up that is left over from
+    /// a connection that was already lost.
+    async fn reset_needed(&self) {
+        loop {
+            self.timed_out.notified().await;
+            if self.publishing().reset_needed {
+                return;
+            }
+        }
+    }
+}
 
 pub struct Session {
     pub receiver: Receiver<ReceivedMessage>,
     state: Arc<Mutex<ConnectionState>>,
     dropped: Arc<AtomicU64>,
+    outbox: Arc<Outbox>,
     stop: Option<oneshot::Sender<()>>,
 }
 
@@ -34,7 +107,9 @@ impl Session {
         let (sender, receiver) = async_channel::bounded(config::MESSAGE_QUEUE);
         let state = Arc::new(Mutex::new(ConnectionState::Connecting));
         let dropped = Arc::new(AtomicU64::new(0));
+        let outbox = Arc::new(Outbox::default());
         let (stop, cancelled) = oneshot::channel();
+        let worker_outbox = outbox.clone();
         let worker_state = state.clone();
         let worker_dropped = dropped.clone();
         std::thread::Builder::new()
@@ -65,6 +140,7 @@ impl Session {
                     sender,
                     worker_state,
                     worker_dropped,
+                    worker_outbox,
                     cancelled,
                 ));
             })
@@ -73,6 +149,7 @@ impl Session {
             receiver,
             state,
             dropped,
+            outbox,
             stop: Some(stop),
         })
     }
@@ -87,6 +164,59 @@ impl Session {
     pub fn dropped_messages(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
     }
+
+    /// Hands a message to the networking thread. Refuses while not connected, because the
+    /// MQTT library would keep it and send it at an unexpected moment.
+    pub fn publish(&self, request: PublishRequest) -> Result<()> {
+        request.validate()?;
+        let qos = match request.qos {
+            0 => QoS::AtMostOnce,
+            1 => QoS::AtLeastOnce,
+            _ => QoS::ExactlyOnce,
+        };
+        // Held until the message is handed over, so a lost connection is noticed either
+        // before this or for this message. See `connection_lost`.
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        ensure!(
+            matches!(*state, ConnectionState::Connected { .. }),
+            "Not connected."
+        );
+        let client = self.outbox.client.get().context("Not connected.")?;
+        let mut publishing = self.outbox.publishing();
+        ensure!(!publishing.sending(), "Still sending the previous message.");
+        ensure!(
+            !publishing.reset_needed,
+            "Reconnecting. Try again in a moment."
+        );
+        client
+            .try_publish(request.topic, qos, request.retain, request.payload)
+            .map_err(|_| anyhow::anyhow!("The connection is too busy. Try again."))?;
+        *publishing = Publishing {
+            status: PublishStatus::Sending,
+            qos: request.qos,
+            started: Some(Instant::now()),
+            packet_id: None,
+            reset_needed: false,
+        };
+        Ok(())
+    }
+
+    /// Also notices when the message took too long, so call this regularly while sending.
+    pub fn publish_status(&self) -> PublishStatus {
+        let mut publishing = self.outbox.publishing();
+        if publishing.sending()
+            && publishing
+                .started
+                .is_some_and(|started| started.elapsed() >= config::PUBLISH_TIMEOUT)
+        {
+            publishing.fail(
+                "The broker did not confirm the message in time. It may or may not have arrived.",
+            );
+            publishing.reset_needed = true;
+            self.outbox.timed_out.notify_one();
+        }
+        publishing.status.clone()
+    }
 }
 
 impl Drop for Session {
@@ -99,6 +229,16 @@ impl Drop for Session {
 
 fn set_state(state: &Mutex<ConnectionState>, next: ConnectionState) {
     *state.lock().unwrap_or_else(|error| error.into_inner()) = next;
+}
+
+/// Records that the connection broke, together with what that means for a message that was
+/// being sent.
+fn connection_lost(state: &Mutex<ConnectionState>, outbox: &Outbox, next: ConnectionState) {
+    let mut state = state.lock().unwrap_or_else(|error| error.into_inner());
+    let mut publishing = outbox.publishing();
+    publishing.fail("The connection was lost. The message may or may not have arrived.");
+    publishing.reset_needed = false;
+    *state = next;
 }
 
 fn options(profile: &ConnectionProfile) -> Result<MqttOptions> {
@@ -131,9 +271,11 @@ async fn run(
     sender: Sender<ReceivedMessage>,
     state: Arc<Mutex<ConnectionState>>,
     dropped: Arc<AtomicU64>,
+    outbox: Arc<Outbox>,
     mut cancelled: oneshot::Receiver<()>,
 ) {
     let (client, mut event_loop) = AsyncClient::new(options, 16);
+    let _ = outbox.client.set(client.clone());
     event_loop
         .network_options
         .set_connection_timeout(config::CONNECT_TIMEOUT_SECONDS);
@@ -164,6 +306,18 @@ async fn run(
                 if subscription_deadline.is_some() => {
                 set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", config::SUBSCRIBE_TIMEOUT_SECONDS)));
                 return;
+            }
+            _ = outbox.reset_needed() => {
+                event_loop.clean();
+                // Forget the message instead of sending it again on the new connection.
+                event_loop.pending.clear();
+                event_loop.state.events.clear();
+                event_loop.state.collision = None;
+                subscription_deadline = None;
+                connection_lost(&state, &outbox, ConnectionState::Reconnecting(
+                    "The broker did not confirm a message in time. Reconnecting.".into()
+                ));
+                continue;
             }
             result = event_loop.poll() => result,
         };
@@ -221,6 +375,15 @@ async fn run(
                     Err(TrySendError::Closed(_)) => return,
                 }
             }
+            Ok(Event::Outgoing(Outgoing::Publish(packet_id))) => {
+                outbox.publishing().written(packet_id);
+            }
+            Ok(Event::Incoming(Incoming::PubAck(ack))) => {
+                outbox.publishing().confirmed(1, ack.pkid);
+            }
+            Ok(Event::Incoming(Incoming::PubComp(done))) => {
+                outbox.publishing().confirmed(2, done.pkid);
+            }
             Ok(_) => {}
             Err(error) => {
                 subscription_deadline = None;
@@ -231,11 +394,12 @@ async fn run(
                         | ConnectionError::MqttState(_)
                         | ConnectionError::NotConnAck(_)
                 ) {
-                    set_state(&state, ConnectionState::Failed(error.to_string()));
+                    connection_lost(&state, &outbox, ConnectionState::Failed(error.to_string()));
                     return;
                 }
-                set_state(
+                connection_lost(
                     &state,
+                    &outbox,
                     ConnectionState::Reconnecting(format!(
                         "{error}. Retrying in {retry_seconds}s."
                     )),

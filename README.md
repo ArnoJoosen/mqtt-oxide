@@ -2,13 +2,14 @@
 
 A desktop MQTT client built with Rust, GPUI, and gpui-component for exploring topics and inspecting messages.
 
-Early development. Publishing and message history are not implemented yet.
+Early development. Message contents are not kept as a history yet.
 
 ## Features
 
 - Saved connection profiles with username/password authentication and optional TLS, each opening in its own tab and shown with a generated GitHub-style avatar.
 - Live topic tree with resizable panels; `$SYS` topics start collapsed.
 - Message inspector with payload size, QoS, retained status, and message counts.
+- Publishing: the send icon in the inspector header splits the inspector and opens a form for any topic, new or existing, with QoS and retain. Hover over a topic in the tree and click its send icon to publish to it. Ctrl+Enter (Cmd+Enter on macOS) sends; the form stays open and shows whether the message was sent (QoS 0) or confirmed by the broker (QoS 1 and 2).
 - Collapsible JSON objects and arrays, a raw view, and copy controls for payloads and individual values.
 - An optional activity side panel (toggle in the inspector header) with an arrival timeline for the selected topic, one bar per message, plus message rate stats. Only arrival times are kept, for a window you choose (1 minute to 1 hour, default 5 minutes), so it uses very little memory.
 - An opt-in value graph in the activity panel (a collapsible "Value graph" section at the bottom of the panel, shown only for topics whose latest payload is a number). When on, int/float payloads are recorded as (time, value) pairs, within the same history window and a fixed memory cap, and drawn as a line graph. Off by default; values are only recorded from the moment it is enabled.

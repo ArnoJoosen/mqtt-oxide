@@ -8,6 +8,7 @@ mod json_view;
 mod menus;
 mod message_panel;
 mod profile_editor;
+mod publish_panel;
 mod scale;
 mod splitter;
 mod style;
@@ -21,7 +22,8 @@ mod welcome;
 
 use crate::state::Workspace;
 use gpui::{
-    ClickEvent, Context, DragMoveEvent, Entity, Subscription, Window, div, prelude::*, px, rgba,
+    ClickEvent, Context, DragMoveEvent, Entity, Focusable, Subscription, Window, div, prelude::*,
+    px, rgba,
 };
 use gpui_component::{
     ActiveTheme,
@@ -61,12 +63,16 @@ enum SettingsSection {
 struct Tab {
     workspace: Workspace,
     poll_task: Option<gpui::Task<()>>,
+    /// Created when the publish form is first shown in this tab.
+    publish_form: Option<publish_panel::PublishForm>,
 }
 
 pub struct MqttOxide {
     topic_tree_ratio: f32,
     /// Share of the window taken by the activity panel when it is open.
     activity_ratio: f32,
+    /// Share of the message inspector's height taken by the publish form when it is open.
+    publish_ratio: f32,
     profiles: ProfileCollection,
     /// The pop-up for managing all saved connections.
     manager_open: bool,
@@ -143,6 +149,7 @@ impl MqttOxide {
         Self {
             topic_tree_ratio: style::TREE_DEFAULT_RATIO,
             activity_ratio: style::ACTIVITY_DEFAULT_RATIO,
+            publish_ratio: style::PUBLISH_DEFAULT_RATIO,
             profiles,
             manager_open: false,
             menu_open_at_press: None,
@@ -292,6 +299,9 @@ impl MqttOxide {
         self.clear_filter(window, cx);
         self.close_menus();
         self.manager_open = true;
+        // Otherwise typing would still go to the publish form behind the pop-up.
+        let search = self.profile_filter.focus_handle(cx);
+        window.focus(&search, cx);
         self.pending_delete = None;
         cx.notify();
     }
@@ -368,6 +378,7 @@ impl MqttOxide {
             self.tabs.push(Tab {
                 workspace,
                 poll_task: None,
+                publish_form: None,
             });
             self.active_tab = self.tabs.len() - 1;
             self.connect_tab(id, cx);
@@ -424,6 +435,8 @@ impl MqttOxide {
             if tab.workspace.profile_id == Some(profile_id) {
                 tab.poll_task = None;
                 tab.workspace.reset();
+                // The profile may now point at another broker.
+                tab.publish_form = None;
             }
         }
     }
@@ -534,6 +547,9 @@ impl Render for MqttOxide {
             // Its button is gone, so the list must not come back by itself later.
             self.close_menus();
         }
+        if self.settings.show_publish {
+            self.publish_form(window, cx);
+        }
         let splitter_width = scale::rem(style::SPLITTER_WIDTH).to_pixels(window.rem_size());
         let available_width = (scale::content_width(window) - splitter_width).max(px(0.0));
         // Always leave some width for the inspector. This only affects drawing, so the
@@ -633,7 +649,7 @@ impl Render for MqttOxide {
                         ))
                         .child(topic_tree::render(tree_width, self, cx))
                         .child(splitter::render(cx))
-                        .child(message_panel::render(self, cx))
+                        .child(inspector_column(self, cx))
                         .children(
                             self.settings
                                 .show_activity
@@ -667,4 +683,35 @@ impl Render for MqttOxide {
                 .with_priority(2)
             }))
     }
+}
+
+/// The message inspector, with the publish form below it when that is open.
+fn inspector_column(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement + use<> {
+    let show_publish = view.settings.show_publish;
+    div()
+        .flex_1()
+        .min_w_0()
+        .h_full()
+        .flex()
+        .flex_col()
+        .on_drag_move(cx.listener(
+            |this, event: &DragMoveEvent<splitter::ResizePublish>, _, cx| {
+                let bounds = event.bounds;
+                if let Some(ratio) = publish_panel::dragged_ratio(
+                    event.event.position.y,
+                    bounds.top(),
+                    bounds.bottom(),
+                ) {
+                    this.publish_ratio = ratio;
+                    cx.notify();
+                }
+            },
+        ))
+        .child(message_panel::render(view, cx))
+        .children(show_publish.then(|| splitter::render_publish(cx)))
+        .children(
+            show_publish
+                .then(|| publish_panel::render(view, gpui::relative(view.publish_ratio), cx))
+                .flatten(),
+        )
 }

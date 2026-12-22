@@ -46,6 +46,12 @@ pub(super) const TREE_MAX_RATIO_WITH_ACTIVITY: f32 = 0.3;
 pub(super) const ACTIVITY_DEFAULT_RATIO: f32 = 0.25;
 pub(super) const ACTIVITY_MIN_RATIO: f32 = 0.15;
 pub(super) const ACTIVITY_MAX_RATIO: f32 = 0.5;
+/// Height of the publish form, as a share of the message inspector's height.
+pub(super) const PUBLISH_DEFAULT_RATIO: f32 = 0.45;
+pub(super) const PUBLISH_MIN_RATIO: f32 = 0.25;
+pub(super) const PUBLISH_MAX_RATIO: f32 = 0.8;
+/// The form scrolls rather than making the message box lower than this.
+pub(super) const PUBLISH_MESSAGE_MIN_HEIGHT: f32 = 56.0;
 /// Topic tree and activity panel together; the message inspector gets the rest.
 pub(super) const SIDE_PANELS_MAX_RATIO: f32 = 0.7;
 
