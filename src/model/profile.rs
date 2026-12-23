@@ -126,4 +126,43 @@ mod tests {
         };
         assert!(with_user.validate_for_connection().is_ok());
     }
+
+    #[test]
+    fn only_plain_host_names_are_accepted() {
+        let named = |host: &str| ConnectionProfile {
+            name: "p".into(),
+            host: host.into(),
+            ..ConnectionProfile::default()
+        };
+        for host in ["localhost", "192.168.1.10", "broker.example.com", "::1"] {
+            assert!(named(host).validate().is_ok(), "{host}");
+        }
+        for host in ["", "  ", "mqtt://broker", "broker/path", "my broker"] {
+            assert!(named(host).validate().is_err(), "{host:?}");
+        }
+        let no_port = ConnectionProfile {
+            port: 0,
+            ..named("localhost")
+        };
+        assert!(no_port.validate().is_err());
+    }
+
+    #[test]
+    fn a_file_with_conflicting_connections_is_refused() {
+        let profile = ConnectionProfile {
+            name: "p".into(),
+            ..ConnectionProfile::default()
+        };
+        let twice = ProfileCollection {
+            profiles: vec![profile.clone(), profile.clone()],
+            ..ProfileCollection::default()
+        };
+        assert!(twice.validate().is_err());
+        let unknown_selection = ProfileCollection {
+            profiles: vec![profile],
+            selected_profile_id: Some(Uuid::new_v4()),
+            ..ProfileCollection::default()
+        };
+        assert!(unknown_selection.validate().is_err());
+    }
 }

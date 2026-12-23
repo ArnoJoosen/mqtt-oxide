@@ -71,6 +71,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 let id = profile.id;
                                 div()
                                     .id(format!("welcome-profile-{id}"))
+                                    .debug_selector(|| format!("open:{}", profile.name))
                                     .px_2()
                                     .py_1()
                                     .rounded_control()
@@ -112,6 +113,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .child(
                     div().flex().justify_center().child(
                         Button::new("welcome-new-connection")
+                            .debug_selector(|| "new-connection".into())
                             .small()
                             .primary()
                             .icon(IconName::Plus)

@@ -615,4 +615,123 @@ mod tests {
         assert!(values.len() < MAX_VALUES_PER_TOPIC);
         assert_eq!(store.value_count, values.len());
     }
+
+    /// Any order of messages, clean-ups and setting changes must leave the running totals
+    /// equal to what is really stored, or the memory limits stop working.
+    #[test]
+    fn random_traffic_keeps_the_totals_correct() {
+        for seed in 1..=20u64 {
+            let mut random = seed;
+            // A fixed sequence per seed, so a failure can be repeated.
+            let mut next = move |limit: u64| {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                random % limit
+            };
+            let mut store = TopicStore::default();
+            let mut now = 1_000_000;
+            for step in 0..3000 {
+                now += next(500);
+                match next(100) {
+                    0 => store.prune_arrivals(now),
+                    1 => store.set_record_values(next(3) > 0),
+                    2 => store.set_arrival_window((1 + next(5)) * 60_000),
+                    _ => {
+                        let topic = match next(3) {
+                            0 => format!("a/{}", next(20)),
+                            1 => format!("a/{}/{}", next(20), next(5)),
+                            _ => "busy".to_owned(),
+                        };
+                        let payload = match next(3) {
+                            0 => "text".repeat(next(50) as usize),
+                            _ => next(1000).to_string(),
+                        };
+                        store.ingest_at(message(&topic, &payload), now);
+                    }
+                }
+                if step % 100 != 0 {
+                    continue;
+                }
+                let latest = || store.nodes.iter().filter_map(|node| node.latest.as_ref());
+                let place = format!("seed {seed}, step {step}");
+                assert_eq!(store.topic_count, latest().count(), "{place}");
+                let bytes: usize = latest().map(|message| message.payload.len()).sum();
+                assert_eq!(store.payload_bytes, bytes, "{place}");
+                let arrivals: usize = store.nodes.iter().map(|node| node.arrivals.len()).sum();
+                assert_eq!(store.arrival_count, arrivals, "{place}");
+                let values: usize = store.nodes.iter().map(|node| node.values.len()).sum();
+                assert_eq!(store.value_count, values, "{place}");
+                let messages: u64 = store.nodes.iter().map(|node| node.messages).sum();
+                assert_eq!(store.message_count, messages, "{place}");
+            }
+        }
+    }
+
+    /// Fills the history of all topics together up to the limit, without sending 350,000
+    /// messages.
+    fn full_store() -> TopicStore {
+        let mut store = TopicStore::default();
+        store.set_record_values(true);
+        for index in 0..ARRIVAL_BUDGET / MAX_ARRIVALS_PER_TOPIC {
+            store.ingest_at(message(&format!("busy/{index}"), "1"), 1_000);
+        }
+        for node in &mut store.nodes {
+            if node.topic.is_none() {
+                continue;
+            }
+            let missing = MAX_ARRIVALS_PER_TOPIC - node.arrivals.len();
+            node.arrivals.extend(std::iter::repeat_n(1_000, missing));
+            store.arrival_count += missing;
+            let missing = (MAX_VALUES_PER_TOPIC - node.values.len())
+                .min(VALUE_BUDGET.saturating_sub(store.value_count));
+            node.values
+                .extend(std::iter::repeat_n((1_000, 1.0), missing));
+            store.value_count += missing;
+        }
+        assert_eq!(store.arrival_count, ARRIVAL_BUDGET);
+        assert_eq!(store.value_count, VALUE_BUDGET);
+        store
+    }
+
+    #[test]
+    fn a_quiet_topic_still_gets_history_when_memory_is_full() {
+        let mut store = full_store();
+        for index in 0..10 {
+            store.ingest_at(message("quiet", "2"), 1_001 + index);
+        }
+        let quiet = store.nodes.last().unwrap();
+        assert_eq!(quiet.label, "quiet");
+        assert_eq!((quiet.arrivals.len(), quiet.values.len()), (10, 10));
+        assert_eq!(store.arrival_count, ARRIVAL_BUDGET);
+        assert_eq!(store.value_count, VALUE_BUDGET);
+    }
+
+    #[test]
+    fn a_busy_topic_replaces_its_own_history_when_memory_is_full() {
+        let mut store = full_store();
+        for index in 0..100 {
+            store.ingest_at(message("busy/0", "2"), 1_001 + index);
+        }
+        assert_eq!(store.arrival_count, ARRIVAL_BUDGET);
+        assert!(store.value_count <= VALUE_BUDGET);
+        let arrivals: usize = store.nodes.iter().map(|node| node.arrivals.len()).sum();
+        let values: usize = store.nodes.iter().map(|node| node.values.len()).sum();
+        assert_eq!((arrivals, values), (store.arrival_count, store.value_count));
+        let busy = store.nodes.iter().find(|node| node.label == "0").unwrap();
+        assert_eq!(busy.arrivals.back(), Some(&1_100));
+        assert_eq!(busy.values.back(), Some(&(1_100, 2.0)));
+    }
+
+    #[test]
+    fn long_topic_names_cannot_use_unlimited_memory() {
+        let mut store = TopicStore::default();
+        for index in 0..200 {
+            let name = format!("{index}{}", "x".repeat(60_000));
+            store.ingest(message(&name, ""));
+        }
+        assert!(store.topic_name_bytes <= TOPIC_NAME_BUDGET);
+        assert!(store.ignored_messages > 0);
+        assert_eq!(store.nodes.len() as u64 + store.ignored_messages, 200);
+    }
 }

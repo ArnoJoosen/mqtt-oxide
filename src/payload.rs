@@ -159,4 +159,18 @@ mod tests {
         message.original_size = 7;
         assert_eq!(preview(&message), "hello");
     }
+
+    #[test]
+    fn missing_and_unprintable_payloads_are_explained() {
+        let document = crate::json::JsonDocument::default();
+        let mut dropped = message(b"");
+        dropped.original_size = 10;
+        assert_eq!(type_label(&dropped, &document), "unavailable");
+        assert!(preview(&dropped).contains("memory limit"));
+        // Valid UTF-8, but not readable text.
+        let control = message(b"a\x07b");
+        assert_eq!(type_label(&control, &document), "binary");
+        assert_eq!(preview(&control), "61 07 62");
+        assert_eq!(text_preview(&message(b"a\tb\r\n")), Some("a\tb\r\n"));
+    }
 }

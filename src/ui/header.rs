@@ -156,13 +156,15 @@ fn status_and_connect(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 ),
         )
         .child(
-            control("toggle-connection-control").child(
-                Button::new("toggle-connection")
-                    .small()
-                    .when(!active, |button| button.primary())
-                    .label(connect_label(state))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
-            ),
+            control("toggle-connection-control")
+                .debug_selector(|| "toggle-connection".into())
+                .child(
+                    Button::new("toggle-connection")
+                        .small()
+                        .when(!active, |button| button.primary())
+                        .label(connect_label(state))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
+                ),
         )
 }
 

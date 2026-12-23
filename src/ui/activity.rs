@@ -103,6 +103,7 @@ pub(super) fn render(
                         .child(div().flex().gap_1().children(HISTORY_CHOICES_MINUTES.map(
                             |minutes| {
                                 Button::new(("activity-window", minutes))
+                                    .debug_selector(|| format!("history:{minutes}"))
                                     .xsmall()
                                     .label(if minutes >= 60 {
                                         format!("{}h", minutes / 60)
@@ -199,6 +200,7 @@ fn plot_section(
         .child(
             div()
                 .id("plot-values")
+                .debug_selector(|| "value-graph".into())
                 .flex()
                 .items_center()
                 .gap_1()

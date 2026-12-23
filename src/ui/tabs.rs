@@ -74,6 +74,7 @@ fn tab_strip(view: &MqttOxide, visible: &[usize], cx: &mut Context<MqttOxide>) -
                 )
                 .child(
                     Button::new(("close-tab", tab.workspace.id))
+                        .debug_selector(|| format!("close-tab-{index}"))
                         .ghost()
                         .xsmall()
                         .icon(IconName::Close)

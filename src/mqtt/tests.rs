@@ -193,3 +193,67 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
     worker.join().expect("broker thread panicked")?;
     Ok(())
 }
+
+#[test]
+fn only_network_failures_are_retried() {
+    let lost = || std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+    for error in [
+        ConnectionError::Io(lost()),
+        ConnectionError::NetworkTimeout,
+        ConnectionError::MqttState(StateError::Io(lost())),
+        ConnectionError::MqttState(StateError::ConnectionAborted),
+        ConnectionError::MqttState(StateError::AwaitPingResp),
+        ConnectionError::MqttState(StateError::Deserialization(lost().into())),
+        ConnectionError::Tls(TlsError::Io(ErrorKind::UnexpectedEof.into())),
+        ConnectionError::ConnectionRefused(ConnectReturnCode::ServiceUnavailable),
+    ] {
+        assert!(worth_retrying(&error), "{error}");
+    }
+    for error in [
+        ConnectionError::ConnectionRefused(ConnectReturnCode::BadUserNamePassword),
+        ConnectionError::MqttState(StateError::WrongPacket),
+        ConnectionError::Tls(TlsError::Io(ErrorKind::InvalidData.into())),
+    ] {
+        assert!(!worth_retrying(&error), "{error}");
+    }
+}
+
+#[test]
+fn an_oversized_message_stops_the_connection() -> Result<()> {
+    let (port, worker) = broker(|mut stream| {
+        acknowledge_connect(&mut stream)?;
+        acknowledge_subscriptions(&mut stream, [1, 1])?;
+        // A PUBLISH that says it is 2 MiB long.
+        stream.write_all(&[0x30, 0x80, 0x80, 0x80, 0x01])?;
+        hold_open(&mut stream);
+        Ok(())
+    })?;
+    let session = session(port)?;
+    // Trying again would get the same message again.
+    wait_until(|| matches!(session.state(), ConnectionState::Failed(_)))?;
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
+fn tls_and_the_login_are_only_used_when_asked_for() -> Result<()> {
+    let settings = NetworkSettings::default();
+    let plain = ConnectionProfile::default();
+    assert!(matches!(
+        options(&plain, &settings)?.transport(),
+        Transport::Tcp
+    ));
+    assert!(options(&plain, &settings)?.credentials().is_none());
+    let secure = ConnectionProfile {
+        use_tls: true,
+        username: "arno".into(),
+        password: "secret".into(),
+        ..plain
+    };
+    assert!(matches!(
+        options(&secure, &settings)?.transport(),
+        Transport::Tls(_)
+    ));
+    assert!(options(&secure, &settings)?.credentials().is_some());
+    Ok(())
+}

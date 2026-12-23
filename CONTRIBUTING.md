@@ -10,6 +10,23 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+## Tests
+
+`cargo test` runs everything in a few seconds. It needs no desktop and no broker, and never touches your own settings.
+
+| Kind | Where | Use it for |
+|---|---|---|
+| Unit | At the bottom of the file it tests | Rules, limits and calculations |
+| End-to-end | `src/ui/e2e/` | What a user does: click, type, connect, restart |
+
+- Every new feature gets an end-to-end test. Every bug fix gets a test that fails without the fix.
+- End-to-end tests start the real app window and a small broker (`broker.rs`). `TestApp` in `app.rs` clicks and types.
+- A control is found by its `debug_selector`. Add one to a new button; release builds leave it out.
+- The broker can misbehave on purpose: add a `Fault` in `broker.rs`. `TlsDoor` in `tls.rs` puts TLS in front of it.
+- Wait with `wait_until`, never with a fixed sleep.
+
+Run one group with `cargo test e2e`.
+
 ## Linux libraries
 
 Fedora:
@@ -58,7 +75,7 @@ The result is in `dist/`. It only runs on systems at least as new as yours, so s
 
 ## CI
 
-Every pull request and every push to `develop` runs the unit tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
+Every pull request and every push to `develop` runs all tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
 
 - GitHub: `.github/workflows/ci.yml`
 - Forgejo: `.forgejo/workflows/ci.yml`, needs an x86_64 runner with the label `docker`

@@ -14,10 +14,34 @@ use crate::model::{ProfileCollection, Settings};
 
 /// Per-user configuration directory (`%APPDATA%` on Windows, `~/Library/Application Support`
 /// on macOS, `$XDG_CONFIG_HOME` on Linux).
-pub fn config_dir() -> Result<PathBuf> {
+fn system_config_dir() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("", "", "mqttoxide")
         .context("Could not locate the configuration directory")?;
     Ok(dirs.config_dir().to_path_buf())
+}
+
+#[cfg(not(test))]
+fn config_dir() -> Result<PathBuf> {
+    system_config_dir()
+}
+
+/// Tests never touch the real settings: every test runs on its own thread and gets its own
+/// empty folder, which is removed when the test ends.
+#[cfg(test)]
+fn config_dir() -> Result<PathBuf> {
+    thread_local! {
+        static DIRECTORY: tempfile::TempDir =
+            tempfile::tempdir().expect("could not create a settings folder for the test");
+    }
+    Ok(DIRECTORY.with(|directory| directory.path().join("mqttoxide")))
+}
+
+/// Makes every later save of this test fail: a file takes the place of the folder.
+#[cfg(test)]
+pub fn make_unwritable() {
+    let directory = config_dir().unwrap();
+    let _ = fs::remove_dir_all(&directory);
+    fs::write(directory, "").unwrap();
 }
 
 /// Folder where users can drop extra theme files.
@@ -233,6 +257,23 @@ mod tests {
         };
         assert!(save_to(&path, &invalid).is_err());
         assert_eq!(fs::read(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn tests_do_not_use_the_real_settings() -> Result<()> {
+        let real = system_config_dir()?;
+        for path in [profiles_path()?, settings_path()?, themes_dir()?] {
+            assert!(!path.starts_with(&real), "{}", path.display());
+        }
+        save_settings(&Settings {
+            show_activity: true,
+            ..Settings::default()
+        })?;
+        assert!(load_settings().show_activity);
+        // Another test, on another thread, starts empty.
+        let other = std::thread::spawn(|| load_settings().show_activity);
+        assert!(!other.join().unwrap());
         Ok(())
     }
 }

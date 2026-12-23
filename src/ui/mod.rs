@@ -3,6 +3,8 @@ mod avatar;
 mod bar_layout;
 mod connection;
 mod connection_manager;
+#[cfg(test)]
+mod e2e;
 mod header;
 mod json_view;
 mod menus;
