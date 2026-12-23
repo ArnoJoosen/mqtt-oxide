@@ -18,6 +18,7 @@ cargo test
 |---|---|---|
 | Unit | At the bottom of the file it tests | Rules, limits and calculations |
 | End-to-end | `src/ui/e2e/` | What a user does: click, type, connect, restart |
+| Speed and memory | `src/ui/e2e/performance.rs` | Memory that keeps growing, a window that gets slow |
 
 - Every new feature gets an end-to-end test. Every bug fix gets a test that fails without the fix.
 - End-to-end tests start the real app window and a small broker (`broker.rs`). `TestApp` in `app.rs` clicks and types.
@@ -26,6 +27,16 @@ cargo test
 - Wait with `wait_until`, never with a fixed sleep.
 
 Run one group with `cargo test e2e`.
+
+### Video of a test
+
+On Linux, an end-to-end test can record itself, to show that a feature works:
+
+```sh
+VIDEO=1 cargo test the_name_of_the_test
+```
+
+The video is `target/videos/<test>.webm`. The `.png` next to it shows one picture per second. This needs `ffmpeg` and Vulkan, but no desktop; without a graphics card, install Mesa's software Vulkan (`mesa-vulkan-drivers`). CI does not make videos.
 
 ## Lint rules
 
@@ -70,6 +81,7 @@ Add `--help` for more options, such as using a broker that is already running.
 | `src/config.rs` | Limits, timeouts and defaults |
 | `src/ui/style.rs` | Sizes, widths and borders |
 | `src/ui/logo.svg`, `packaging/linux/mqttoxide.svg` | The logo in the app and the system icon; keep the shapes the same |
+| `packaging/windows/mqttoxide.ico`, `packaging/macos/mqttoxide.icns` | The same icon for Windows and macOS, made from the `.svg` |
 
 ## AppImage
 
@@ -79,16 +91,21 @@ packaging/linux/build-appimage.sh
 
 The result is in `dist/`. It only runs on systems at least as new as yours, so share the one from CI instead.
 
+The Windows and macOS downloads are made by `packaging/windows/build-zip.sh` and `packaging/macos/build-dmg.sh`, each on its own system. They are not signed, because that needs a paid account.
+
 ## CI
 
-Every pull request and every push to `develop` checks the formatting, runs the linter and runs all tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
+| File in `.github/workflows/` | Runs on | Does |
+|---|---|---|
+| `tests.yml` | Every pull request and every push to `develop` | Formatting, linter and all tests on Linux; linter and tests on Windows and macOS |
+| `release.yml` | A published release, by hand, or a pull request that changes the packaging | The tests, then the downloads for Linux, Windows and macOS. A release gets them added; otherwise you find them under **Artifacts** of the run |
 
-The steps are in `.github/workflows/ci.yml`.
+If a test fails on any system, nothing is built.
 
 ## Releases
 
 1. Set `version` in `Cargo.toml`, run `cargo build` to update `Cargo.lock`, and commit both.
 2. Merge `develop` into `main`.
-3. Publish a GitHub release with the tag `v` plus that version, such as `v0.1.0`. CI adds the AppImage.
+3. Publish a GitHub release with the tag `v` plus that version, such as `v0.1.0`. CI adds the downloads for Linux, Windows and macOS.
 
 CI stops if the tag and the version differ.

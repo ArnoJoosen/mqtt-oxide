@@ -7,8 +7,14 @@
 mod app;
 mod broker;
 mod tls;
+#[cfg(target_os = "linux")]
+mod video;
+#[cfg(not(target_os = "linux"))]
+#[path = "no_video.rs"]
+mod video;
 
 mod connections;
 mod messages;
 mod network;
+mod performance;
 mod preferences;

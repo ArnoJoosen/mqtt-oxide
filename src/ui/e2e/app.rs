@@ -43,6 +43,7 @@ impl<'a> TestApp<'a> {
     /// Starts the app with what is saved on disk. Starting it again in the same test is a
     /// restart.
     pub fn start(cx: &'a mut TestAppContext) -> Self {
+        super::video::prepare(cx);
         let profiles = storage::load_profiles().unwrap();
         let settings = storage::load_settings();
         cx.update(|cx| ui::init(&settings, cx));
@@ -54,10 +55,12 @@ impl<'a> TestApp<'a> {
         });
         cx.simulate_resize(size(px(1200.0), px(800.0)));
         cx.run_until_parked();
-        Self {
+        let mut app = Self {
             view: view.unwrap(),
             cx,
-        }
+        };
+        app.film("Start the app");
+        app
     }
 
     /// Starts the app with one saved connection and opens it.
@@ -79,16 +82,22 @@ impl<'a> TestApp<'a> {
         let Some(bounds) = self.bounds(selector) else {
             panic!("`{selector}` is not on the screen. {}", self.describe());
         };
+        let step = format!("Point at {selector}");
+        self.film_mouse(bounds.center(), &step);
         self.cx
             .simulate_mouse_move(bounds.center(), None, Modifiers::default());
         self.cx.run_until_parked();
+        self.film(&step);
     }
 
     pub fn click(&mut self, selector: &str) {
         let Some(bounds) = self.bounds(selector) else {
             panic!("`{selector}` is not on the screen. {}", self.describe());
         };
+        let step = format!("Click {selector}");
+        self.film_mouse(bounds.center(), &step);
         self.click_at(bounds.center());
+        self.film(&step);
     }
 
     fn click_at(&mut self, position: gpui::Point<gpui::Pixels>) {
@@ -101,11 +110,15 @@ impl<'a> TestApp<'a> {
         let Some(bounds) = self.bounds(&format!("field:{label}")) else {
             panic!("There is no field `{label}`. {}", self.describe());
         };
+        let step = format!("Type \"{text}\" in {label}");
         // The box is below its label.
-        self.click_at(point(bounds.center().x, bounds.bottom() - px(8.0)));
-        self.press("secondary-a");
+        let field = point(bounds.center().x, bounds.bottom() - px(8.0));
+        self.film_mouse(field, &step);
+        self.click_at(field);
+        self.cx.simulate_keystrokes("secondary-a");
         self.cx.simulate_input(text);
         self.cx.run_until_parked();
+        self.film(&step);
     }
 
     /// Drags a control sideways. Negative is to the left.
@@ -114,6 +127,8 @@ impl<'a> TestApp<'a> {
             panic!("`{selector}` is not on the screen. {}", self.describe());
         };
         let (start, none) = (bounds.center(), Modifiers::default());
+        let step = format!("Drag {selector}");
+        self.film_mouse(start, &step);
         self.cx.simulate_mouse_down(start, MouseButton::Left, none);
         // The first small step starts the drag.
         for step in [distance.signum() * 10.0, distance] {
@@ -122,8 +137,10 @@ impl<'a> TestApp<'a> {
                 .simulate_mouse_move(position, MouseButton::Left, none);
         }
         let end = start + point(px(distance), px(0.0));
+        self.film_mouse(end, &step);
         self.cx.simulate_mouse_up(end, MouseButton::Left, none);
         self.cx.run_until_parked();
+        self.film(&step);
     }
 
     /// Left edge of a control, in pixels.
@@ -136,11 +153,13 @@ impl<'a> TestApp<'a> {
     pub fn write(&mut self, text: &str) {
         self.cx.simulate_input(text);
         self.cx.run_until_parked();
+        self.film(&format!("Type \"{text}\""));
     }
 
     pub fn press(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
+        self.film(&format!("Press {keys}"));
     }
 
     /// Reads something from the app.
@@ -163,6 +182,7 @@ impl<'a> TestApp<'a> {
             self.cx.executor().advance_clock(config::POLL_INTERVAL);
             self.cx.run_until_parked();
         }
+        self.film(&format!("Wait for: {what}"));
     }
 
     /// Lets the app run for some real time, to check that nothing happens.
@@ -249,9 +269,49 @@ impl<'a> TestApp<'a> {
     }
 
     /// The copied text. Empty when an empty text was copied.
-    pub fn clipboard(&self) -> String {
-        let item = self.cx.read_from_clipboard().expect("nothing was copied");
+    pub fn clipboard(&mut self) -> String {
+        let item = self.cx.update(|_, cx| cx.read_from_clipboard());
+        let item = item.expect("nothing was copied");
         item.text().unwrap_or_default()
+    }
+
+    /// Receives messages on this many topics, without a broker.
+    pub fn add_topics(&mut self, count: usize) {
+        self.view.update(self.cx, |view, cx| {
+            let topics = &mut view.active_mut().explorer.topics;
+            for index in 0..count {
+                topics.ingest(ReceivedMessage {
+                    topic: format!("many/{index}"),
+                    payload: b"21.5".to_vec(),
+                    original_size: 4,
+                    qos: 0,
+                    retained: false,
+                });
+            }
+            topics.rebuild_rows();
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// How long it takes to build the window once.
+    pub fn draw_time(&mut self) -> Duration {
+        self.cx.update(|window, cx| {
+            window.refresh();
+            let start = Instant::now();
+            window.draw(cx).clear(cx);
+            start.elapsed()
+        })
+    }
+
+    /// Adds what is on the screen to the video, if one is made.
+    fn film(&mut self, step: &str) {
+        super::video::show(self.cx, step);
+    }
+
+    /// Moves the mouse in the video, if one is made.
+    fn film_mouse(&mut self, to: gpui::Point<gpui::Pixels>, step: &str) {
+        super::video::move_mouse(self.cx, to, step);
     }
 
     fn bounds(&mut self, selector: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
@@ -272,10 +332,12 @@ impl<'a> TestApp<'a> {
                 view.editor.is_some(),
             )
         });
+        let topics = self.topic_rows();
         format!(
-            "Tabs: {:?}. Topics: {:?}. {state}",
+            "Tabs: {:?}. {} topics, the first are {:?}. {state}",
             self.tabs(),
-            self.topic_rows()
+            topics.len(),
+            topics.iter().take(20).collect::<Vec<_>>()
         )
     }
 }
