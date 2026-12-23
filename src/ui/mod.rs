@@ -18,7 +18,9 @@ mod topic_tree;
 mod value_plot;
 mod value_style;
 mod welcome;
+mod window_buttons;
 
+use self::style::StyleExt;
 use crate::state::Workspace;
 use gpui::{
     ClickEvent, Context, DragMoveEvent, Entity, Subscription, Window, div, prelude::*, px, rgba,
@@ -529,7 +531,7 @@ impl MqttOxide {
 impl Render for MqttOxide {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let names: Vec<_> = self.tabs.iter().map(|tab| self.tab_name(tab)).collect();
-        let tab_split = bar_layout::split(&names, self.active_tab, window);
+        let tab_split = bar_layout::split(&names, self.active_tab, window, cx);
         if tab_split.hidden.is_empty() && self.open_menu == Some(Menu::MoreTabs) {
             // Its button is gone, so the list must not come back by itself later.
             self.close_menus();
@@ -547,15 +549,18 @@ impl Render for MqttOxide {
         }
         let tree_width = available_width * tree_ratio;
         let activity_width = available_width * activity_ratio;
+        // Everything that touches the edge of the window has to follow its corners.
+        let corners = gpui_component::window_corner_radii(window, cx);
 
         div()
             .relative()
             .size_full()
             .flex()
             .flex_col()
+            .rounded_window(corners)
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(header::render(self, &tab_split, cx))
+            .child(header::render(self, &tab_split, window, cx))
             .children(self.profile_error.as_ref().map(|message| {
                 div()
                     .p_3()
@@ -631,9 +636,9 @@ impl Render for MqttOxide {
                                 cx.notify();
                             },
                         ))
-                        .child(topic_tree::render(tree_width, self, cx))
+                        .child(topic_tree::render(tree_width, self, cx).rounded_bl(corners.bottom_left))
                         .child(splitter::render(cx))
-                        .child(message_panel::render(self, cx))
+                        .child(message_panel::render(self, cx).when(!self.settings.show_activity, |panel| panel.rounded_br(corners.bottom_right)))
                         .children(
                             self.settings
                                 .show_activity
@@ -642,13 +647,13 @@ impl Render for MqttOxide {
                         .children(
                             self.settings
                                 .show_activity
-                                .then(|| activity::render(self, activity_width, cx)),
+                                .then(|| activity::render(self, activity_width, cx).rounded_br(corners.bottom_right)),
                         ),
                 )
             })
             .children(
                 self.manager_open
-                    .then(|| gpui::deferred(connection_manager::render(self, cx)).with_priority(1)),
+                    .then(|| gpui::deferred(connection_manager::render(self, cx).rounded_window(corners)).with_priority(1)),
             )
             .children(self.editor.as_ref().map(|editor| {
                 gpui::deferred(
@@ -661,6 +666,7 @@ impl Render for MqttOxide {
                         .items_center()
                         .justify_center()
                         .p_4()
+                        .rounded_window(corners)
                         .bg(rgba(0x000000a0))
                         .child(editor.clone()),
                 )

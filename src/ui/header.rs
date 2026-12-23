@@ -1,29 +1,48 @@
-use gpui::{Context, div, prelude::*};
+use gpui::{AnyElement, Context, Decorations, Div, MouseButton, Stateful, Window, div, prelude::*};
 
 use super::style::{self, StyleExt};
-use super::{Menu, MqttOxide, bar_layout::TabSplit, menus, scale::rem, tabs};
+use super::{
+    Menu, MqttOxide,
+    bar_layout::{self, TabSplit},
+    menus,
+    scale::rem,
+    tabs, window_buttons,
+};
 use crate::model::ConnectionState;
 use gpui_component::{
-    ActiveTheme, Sizable,
+    ActiveTheme, Sizable, TitleBar,
     button::{Button, ButtonVariants},
 };
 
+/// Whether the desktop leaves the title bar to the app, such as GNOME on Wayland. KDE,
+/// Windows and macOS draw their own.
+pub(super) fn draws_title_bar(window: &Window) -> bool {
+    matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// Wraps a control in the bar. The bar can be the title bar, so without this a drag that
+/// starts on the control would move the window and a double click would maximize it.
+pub(super) fn control(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_click(|_, _, cx| cx.stop_propagation())
+}
+
 /// The single top bar: menu button, connection tabs, then the selected tab's status and
-/// connect button.
+/// connect button. Without a title bar from the desktop, it is also the title bar: it moves
+/// the window and holds the window buttons.
 pub(super) fn render(
     view: &MqttOxide,
     tab_split: &TabSplit,
+    window: &Window,
     cx: &mut Context<MqttOxide>,
-) -> impl IntoElement {
-    div()
-        .h(rem(style::BAR_HEIGHT))
-        .flex_shrink_0()
+) -> AnyElement {
+    let bar = div()
         .flex()
         .items_center()
         .gap_4()
         .px_2()
-        .bg(cx.theme().sidebar)
-        .divider_bottom(cx)
         .child(
             div()
                 .flex_1()
@@ -31,14 +50,38 @@ pub(super) fn render(
                 .flex()
                 .items_center()
                 .gap_2()
+                .pr(bar_layout::drag_space(window))
                 .child(menu_button(view, cx))
                 .child(tabs::render(view, tab_split, cx)),
         )
-        .children((!view.tabs.is_empty()).then(|| status_and_connect(view, cx)))
+        .children((!view.tabs.is_empty()).then(|| status_and_connect(view, cx)));
+
+    if draws_title_bar(window) {
+        let [left, right] = window_buttons::render(window, cx);
+        TitleBar::new()
+            // Its own buttons are square and turn red.
+            .window_controls(false)
+            .h(rem(style::BAR_HEIGHT))
+            .pl_0()
+            .bg(cx.theme().sidebar)
+            .divider_bottom(cx)
+            // `TitleBar` never gets narrower than its content. Starting from zero width lets a
+            // full bar shrink instead of pushing the window buttons out of the window.
+            .children(left)
+            .child(bar.w_0().min_w_0().flex_grow(1.0).h_full())
+            .children(right)
+            .into_any_element()
+    } else {
+        bar.h(rem(style::BAR_HEIGHT))
+            .flex_shrink_0()
+            .bg(cx.theme().sidebar)
+            .divider_bottom(cx)
+            .into_any_element()
+    }
 }
 
 fn menu_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
-    div()
+    control("main-menu-control")
         .debug_selector(|| "main-menu".into())
         .relative()
         .flex_shrink_0()
@@ -93,11 +136,13 @@ fn status_and_connect(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 ),
         )
         .child(
-            Button::new("toggle-connection")
-                .small()
-                .when(!active, |button| button.primary())
-                .label(connect_label(state))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
+            control("toggle-connection-control").child(
+                Button::new("toggle-connection")
+                    .small()
+                    .when(!active, |button| button.primary())
+                    .label(connect_label(state))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
+            ),
         )
 }
 
@@ -115,15 +160,15 @@ pub(super) fn connect_label(state: &ConnectionState) -> &'static str {
 #[cfg(test)]
 mod tests {
     use gpui::{
-        ClickEvent, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
-        size,
+        ClickEvent, Decorations, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext,
+        point, px, size,
     };
 
     use crate::{
         config::MAX_CONNECTIONS,
         model::{ConnectionProfile, ConnectionState, ProfileCollection, Settings},
         state::Workspace,
-        ui::{Menu, MqttOxide, Tab, bar_layout, style},
+        ui::{Menu, MqttOxide, Tab, bar_layout, style, window_buttons},
     };
 
     /// A window with `open` tabs. Tabs are added directly, so nothing connects or is saved.
@@ -198,6 +243,44 @@ mod tests {
             }
             assert!(plus.right() <= status.left(), "{width}");
             assert!(status.right() <= px(width), "{width}");
+        }
+    }
+
+    #[gpui::test]
+    fn window_buttons_only_show_without_a_desktop_title_bar(cx: &mut TestAppContext) {
+        let (_, cx) = window_with_tabs(MAX_CONNECTIONS, cx);
+        cx.run_until_parked();
+        assert!(!cx.update(|window, _| super::draws_title_bar(window)));
+        assert_eq!(
+            cx.update(|window, cx| window_buttons::width(window, cx)),
+            px(0.0)
+        );
+
+        let handle = cx.update(|window, _| window.window_handle());
+        cx.simulate_window_decorations_change(
+            handle,
+            Decorations::Client {
+                tiling: Default::default(),
+            },
+        );
+        for width in [1600.0, 1200.0, 900.0, 700.0, 600.0] {
+            cx.simulate_resize(size(px(width), px(600.0)));
+            cx.run_until_parked();
+            let buttons = cx.update(|window, cx| window_buttons::width(window, cx));
+            assert!(buttons > px(0.0));
+            let plus = cx.debug_bounds("new-tab").unwrap();
+            let status = cx.debug_bounds("status").unwrap();
+            // Even a full bar keeps room to move the window by.
+            assert!(
+                status.left() - plus.right() >= px(style::DRAG_SPACE),
+                "{width}"
+            );
+            // The status ends before the window buttons start.
+            assert!(status.right() <= px(width) - buttons, "{width}");
+            let first = cx.debug_bounds("window-minimize").unwrap();
+            let last = cx.debug_bounds("window-close").unwrap();
+            assert!(status.right() <= first.left(), "{width}");
+            assert!(last.right() <= px(width), "{width}");
         }
     }
 
