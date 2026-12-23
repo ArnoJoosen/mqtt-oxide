@@ -39,7 +39,7 @@ pub(super) fn render(
     view: &MqttOxide,
     width: gpui::Pixels,
     cx: &mut Context<MqttOxide>,
-) -> impl IntoElement {
+) -> impl IntoElement + Styled {
     let workspace = view.active();
     let node = workspace
         .explorer

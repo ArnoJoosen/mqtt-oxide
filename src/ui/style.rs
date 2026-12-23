@@ -4,7 +4,7 @@
 //!
 //! All sizes are logical pixels that go through [`rem`], so they follow the OS display scale.
 
-use gpui::{App, Styled};
+use gpui::{App, Corners, Pixels, Styled};
 use gpui_component::ActiveTheme;
 
 use super::scale::rem;
@@ -19,6 +19,15 @@ pub(super) const TEXT_DISPLAY: f32 = 22.0;
 // Component sizes.
 /// Height of the top bar.
 pub(super) const BAR_HEIGHT: f32 = 40.0;
+/// Free space kept beside the tabs to move the window by, when the top bar is the title bar.
+pub(super) const DRAG_SPACE: f32 = 80.0;
+/// Diameter of the round minimize, maximize and close buttons.
+pub(super) const WINDOW_BUTTON: f32 = 24.0;
+/// Space between and around those buttons.
+pub(super) const WINDOW_BUTTON_GAP: f32 = 8.0;
+/// Corner radius of a window without a desktop title bar, unless the theme file has its own
+/// `window.radius`.
+pub(super) const WINDOW_RADIUS: usize = 10;
 /// Height of tabs, timeline strip and other single-line controls.
 pub(super) const CONTROL_HEIGHT: f32 = 28.0;
 /// Height of a row in the topic tree.
@@ -136,6 +145,14 @@ pub(super) trait StyleExt: Styled + Sized {
     /// Shadow of anything that floats above the page: menus and dialogs.
     fn floating_shadow(self) -> Self {
         self.shadow_lg()
+    }
+
+    /// Follows the corners of the window, which are only round if the app draws its frame.
+    fn rounded_window(self, corners: Corners<Pixels>) -> Self {
+        self.rounded_tl(corners.top_left)
+            .rounded_tr(corners.top_right)
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right)
     }
 
     fn text_caption(self) -> Self {

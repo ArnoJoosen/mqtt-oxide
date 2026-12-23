@@ -11,7 +11,7 @@ pub(super) fn render(
     width: Pixels,
     view: &MqttOxide,
     cx: &mut Context<MqttOxide>,
-) -> impl IntoElement {
+) -> impl IntoElement + Styled {
     let skipped = view.active().connection.dropped_messages()
         + view.active().explorer.topics.ignored_messages;
     div()

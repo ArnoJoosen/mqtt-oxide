@@ -4,6 +4,7 @@
     {
       "name": "Nord",
       "mode": "dark",
+      "window.radius": 10,
       "colors": {
         "background": "#2e3440",
         "foreground": "#eceff4",
@@ -73,6 +74,7 @@
     {
       "name": "Solarized Dark",
       "mode": "dark",
+      "window.radius": 10,
       "colors": {
         "background": "#002b36",
         "foreground": "#eee8d5",
@@ -142,6 +144,7 @@
     {
       "name": "Solarized Light",
       "mode": "light",
+      "window.radius": 10,
       "colors": {
         "background": "#fdf6e3",
         "foreground": "#073642",

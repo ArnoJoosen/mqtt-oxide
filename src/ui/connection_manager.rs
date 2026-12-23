@@ -11,7 +11,7 @@ use gpui_component::{
 use super::style::{self, StyleExt};
 use super::{MqttOxide, avatar, scale::rem};
 
-pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
+pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement + Styled {
     let profiles = view.visible_profiles(cx, true);
     let total = view.profiles.profiles.len();
     let summary = if total == 0 {
