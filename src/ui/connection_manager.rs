@@ -1,6 +1,6 @@
 //! Pop-up for managing all saved connections: search, open, edit, delete and create.
 
-use gpui::{Context, div, prelude::*, relative};
+use gpui::{Context, Window, div, prelude::*, relative};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
     button::{Button, ButtonVariants},
@@ -9,13 +9,17 @@ use gpui_component::{
 };
 
 use super::style::{self, StyleExt};
-use super::{MqttOxide, avatar, scale::rem};
+use super::{MqttOxide, avatar, header, scale::rem};
 
 #[expect(
     clippy::too_many_lines,
     reason = "older than this rule; split it when it changes"
 )]
-pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement + Styled {
+pub(super) fn render(
+    view: &MqttOxide,
+    window: &Window,
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement + Styled {
     let profiles = view.visible_profiles(cx, true);
     let total = view.profiles.profiles.len();
     let summary = if total == 0 {
@@ -37,6 +41,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         .pt(rem(style::MANAGER_TOP_OFFSET))
         .px_4()
         .bg(gpui::rgba(style::BACKDROP))
+        .children(header::popup_title_bar(window, cx))
         .child(
             div()
                 .id("connection-manager")

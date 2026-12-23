@@ -1,4 +1,7 @@
-use gpui::{AnyElement, Context, Decorations, Div, MouseButton, Stateful, Window, div, prelude::*};
+use gpui::{
+    AnyElement, App, Context, Decorations, Div, MouseButton, Stateful, Window, div, prelude::*,
+    transparent_black,
+};
 
 use super::style::{self, StyleExt};
 use super::{
@@ -29,6 +32,33 @@ pub(super) fn control(id: &'static str) -> Stateful<Div> {
         .on_click(|_, _, cx| cx.stop_propagation())
 }
 
+/// The app's own title bar around `content`: it moves the window and holds the window buttons.
+fn title_bar(content: Div, window: &Window, cx: &App) -> TitleBar {
+    let [left, right] = window_buttons::render(window, cx);
+    TitleBar::new()
+        // Its own buttons are square and turn red.
+        .window_controls(false)
+        .h(rem(style::BAR_HEIGHT))
+        .pl_0()
+        // `TitleBar` never gets narrower than its content. Starting from zero width lets a
+        // full bar shrink instead of pushing the window buttons out of the window.
+        .children(left)
+        .child(content.w_0().min_w_0().flex_grow(1.0).h_full())
+        .children(right)
+}
+
+/// A see-through title bar for on top of the backdrop of a pop-up. The backdrop blocks the bar
+/// below it, and without this also moving, minimizing and closing the window.
+pub(super) fn popup_title_bar(window: &Window, cx: &App) -> Option<Div> {
+    draws_title_bar(window).then(|| {
+        div().absolute().top_0().left_0().right_0().child(
+            title_bar(div(), window, cx)
+                .bg(transparent_black())
+                .border_color(transparent_black()),
+        )
+    })
+}
+
 /// The single top bar: menu button, connection tabs, then the selected tab's status and
 /// connect button. Without a title bar from the desktop, it is also the title bar: it moves
 /// the window and holds the window buttons.
@@ -57,19 +87,9 @@ pub(super) fn render(
         .children((!view.tabs.is_empty()).then(|| status_and_connect(view, cx)));
 
     if draws_title_bar(window) {
-        let [left, right] = window_buttons::render(window, cx);
-        TitleBar::new()
-            // Its own buttons are square and turn red.
-            .window_controls(false)
-            .h(rem(style::BAR_HEIGHT))
-            .pl_0()
+        title_bar(bar, window, cx)
             .bg(cx.theme().sidebar)
             .divider_bottom(cx)
-            // `TitleBar` never gets narrower than its content. Starting from zero width lets a
-            // full bar shrink instead of pushing the window buttons out of the window.
-            .children(left)
-            .child(bar.w_0().min_w_0().flex_grow(1.0).h_full())
-            .children(right)
             .into_any_element()
     } else {
         bar.h(rem(style::BAR_HEIGHT))
@@ -162,8 +182,8 @@ pub(super) fn connect_label(state: &ConnectionState) -> &'static str {
 #[cfg(test)]
 mod tests {
     use gpui::{
-        ClickEvent, Decorations, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext,
-        point, px, size,
+        ClickEvent, Context, Decorations, Modifiers, MouseButton, Pixels, TestAppContext,
+        VisualTestContext, Window, point, px, size,
     };
 
     use crate::{
@@ -284,6 +304,46 @@ mod tests {
             assert!(status.right() <= first.left(), "{width}");
             assert!(last.right() <= px(width), "{width}");
         }
+    }
+
+    #[gpui::test]
+    fn window_buttons_work_behind_the_connection_manager(cx: &mut TestAppContext) {
+        assert_only_window_buttons_work(cx, |view, _, _| view.manager_open = true);
+    }
+
+    #[gpui::test]
+    fn window_buttons_work_behind_the_profile_editor(cx: &mut TestAppContext) {
+        assert_only_window_buttons_work(cx, |view, window, cx| view.open_editor(None, window, cx));
+    }
+
+    /// With a pop-up open, the window can be closed while the rest of the bar stays blocked.
+    fn assert_only_window_buttons_work(
+        cx: &mut TestAppContext,
+        open_pop_up: fn(&mut MqttOxide, &mut Window, &mut Context<MqttOxide>),
+    ) {
+        let (view, cx) = window_with_tabs(1, cx);
+        let handle = cx.update(|window, _| window.window_handle());
+        cx.simulate_window_decorations_change(
+            handle,
+            Decorations::Client {
+                tiling: gpui::Tiling::default(),
+            },
+        );
+        view.update_in(cx, |view, window, cx| {
+            open_pop_up(view, window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let menu = cx.debug_bounds("main-menu").unwrap();
+        cx.simulate_click(menu.center(), Modifiers::default());
+        cx.run_until_parked();
+        view.update(cx, |view, _| assert!(view.open_menu.is_none()));
+
+        let close = cx.debug_bounds("window-close").unwrap();
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.cx.windows().is_empty());
     }
 
     #[gpui::test]

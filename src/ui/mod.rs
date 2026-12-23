@@ -659,7 +659,7 @@ impl Render for MqttOxide {
             })
             .children(
                 self.manager_open
-                    .then(|| gpui::deferred(connection_manager::render(self, cx).rounded_window(corners)).with_priority(1)),
+                    .then(|| gpui::deferred(connection_manager::render(self, window, cx).rounded_window(corners)).with_priority(1)),
             )
             .children(self.editor.as_ref().map(|editor| {
                 gpui::deferred(
@@ -674,6 +674,7 @@ impl Render for MqttOxide {
                         .p_4()
                         .rounded_window(corners)
                         .bg(rgba(style::BACKDROP))
+                        .children(header::popup_title_bar(window, cx))
                         .child(editor.clone()),
                 )
                 .with_priority(2)
