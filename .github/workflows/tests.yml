@@ -1,3 +1,4 @@
+# On Linux. Windows and macOS are in tests-windows-macos.yml.
 name: Tests
 
 on:
@@ -20,9 +21,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The rules for `develop` and `main` on GitHub require a check with this name.
-  unit-tests:
-    name: Unit tests
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     timeout-minutes: 60
@@ -40,32 +40,29 @@ jobs:
         run: cargo fmt --check
       - name: Lint
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Run unit tests
-        run: cargo test --locked
 
-  other-systems:
-    name: Tests on ${{ matrix.name }}
-    strategy:
-      # Show the result of both, also when one fails.
-      fail-fast: false
-      matrix:
-        include:
-          - { name: Windows, os: windows-latest }
-          - { name: macOS, os: macos-latest }
-    runs-on: ${{ matrix.os }}
+  # The rules for `develop` and `main` on GitHub require a check with this name.
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
     timeout-minutes: 60
     defaults:
       run:
         shell: bash
     steps:
+      - name: Install Git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
       - uses: actions/checkout@v7
-      # The same version as in packaging/linux/install-build-deps.sh.
-      - name: Install Rust
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy
-          rustup default 1.100.1
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
       - uses: Swatinem/rust-cache@v2
-      - name: Lint
-        run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Run tests
-        run: cargo test --locked
+      # Unit and end-to-end tests are in one program, so it is built once and run twice.
+      - name: Build the tests
+        run: cargo test --locked --no-run
+      - name: Run unit tests
+        run: cargo test --locked -- --skip ui::e2e
+      # Also the speed and memory tests. Also when a unit test failed, to see everything.
+      - name: Run end-to-end tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked ui::e2e

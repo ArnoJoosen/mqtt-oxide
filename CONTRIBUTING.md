@@ -97,10 +97,11 @@ The Windows and macOS downloads are made by `packaging/windows/build-zip.sh` and
 
 | File in `.github/workflows/` | Runs on | Does |
 |---|---|---|
-| `tests.yml` | Every pull request and every push to `develop` | Formatting, linter and all tests on Linux; linter and tests on Windows and macOS |
-| `release.yml` | A published release, by hand, or a pull request that changes the packaging | The tests, then the downloads for Linux, Windows and macOS. A release gets them added; otherwise you find them under **Artifacts** of the run |
+| `tests.yml` | Every pull request and every push to `develop` | Linux, in two jobs: formatting and linter; unit tests and then end-to-end tests |
+| `tests-windows-macos.yml` | A pull request to `main`, or by hand | Linter and all tests on Windows and macOS |
+| `release.yml` | A published release, by hand, or a pull request to `main` that changes the packaging | The Linux tests, then the downloads for Linux, Windows and macOS. A release gets them added; otherwise you find them under **Artifacts** of the run |
 
-If a test fails on any system, nothing is built.
+If the Linux tests fail, nothing is built. So merge into `main` only when Windows and macOS pass too.
 
 ## Releases
 

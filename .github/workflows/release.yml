@@ -3,8 +3,10 @@ name: Release
 on:
   release:
     types: [published]
-  # Checks that the downloads can still be built when something about them changes.
+  # Before a new version: checks that the downloads can still be built, if something about
+  # them changed.
   pull_request:
+    branches: [main]
     paths:
       - packaging/**
       - build.rs
