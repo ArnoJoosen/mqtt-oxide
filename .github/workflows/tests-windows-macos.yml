@@ -1,0 +1,43 @@
+# Slower, so only before a new version: develop goes into main with a pull request.
+name: Tests on Windows and macOS
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push stops the tests of the previous one.
+concurrency:
+  group: tests-windows-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests on ${{ matrix.name }}
+    strategy:
+      # Show the result of both, also when one fails.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # The same version as in packaging/linux/install-build-deps.sh.
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --component clippy
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Run tests
+        run: cargo test --locked

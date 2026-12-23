@@ -25,6 +25,8 @@ fn broker(
                 Err(error) => return Err(error.into()),
             }
         };
+        // On Windows and macOS the connection inherits this from the listener.
+        stream.set_nonblocking(false)?;
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
         stream.set_write_timeout(Some(Duration::from_secs(5)))?;
         handler(stream)

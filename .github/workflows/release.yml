@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+  # Before a new version: checks that the downloads can still be built, if something about
+  # them changed.
+  pull_request:
+    branches: [main]
+    paths:
+      - packaging/**
+      - build.rs
+      - .github/workflows/release.yml
+  # By hand: only builds the downloads, to try them out.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    # A pull request already runs them by itself.
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/tests.yml
+
+  appimage:
+    name: Linux
+    needs: tests
+    # Also when the tests were skipped, see above.
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    # An old distribution, so the AppImage also runs on older systems.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build AppImage
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: packaging/linux/build-appimage.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.AppImage
+          archive: false
+          if-no-files-found: error
+
+  licenses:
+    name: Licenses
+    needs: tests
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collect the licenses of all libraries
+        run: packaging/licenses/collect.sh dist/licenses
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licenses
+          path: dist/licenses
+          if-no-files-found: error
+
+  windows-and-macos:
+    name: ${{ matrix.name }}
+    needs: licenses
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, script: packaging/windows/build-zip.sh, result: dist/*.zip }
+          - { name: macOS, os: macos-latest, script: packaging/macos/build-dmg.sh, result: dist/*.dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      # The same version as in packaging/linux/install-build-deps.sh.
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v8
+        with:
+          name: licenses
+          path: dist/licenses
+
+      - name: Build
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: ${{ matrix.script }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ matrix.result }}
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Add to release
+    if: github.event_name == 'release'
+    needs: [appimage, windows-and-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MqttOxide-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/MqttOxide-* --clobber

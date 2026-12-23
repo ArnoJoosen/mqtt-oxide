@@ -1,0 +1,4 @@
+# Windows would otherwise change the line endings, which breaks the scripts.
+* text=auto eol=lf
+*.ico binary
+*.icns binary

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
@@ -35,6 +35,28 @@ pub struct TopicRow {
     pub depth: usize,
 }
 
+/// Topics sorted by how much history they hold, so the largest is found without looking at
+/// every topic.
+#[derive(Default)]
+struct BySize(BTreeSet<(usize, usize)>);
+
+impl BySize {
+    /// Call this whenever the history of a topic went from `before` to `after` entries.
+    fn resized(&mut self, node: usize, before: usize, after: usize) {
+        if before == after {
+            return;
+        }
+        self.0.remove(&(before, node));
+        if after > 0 {
+            self.0.insert((after, node));
+        }
+    }
+
+    fn largest(&self) -> Option<usize> {
+        self.0.last().map(|&(_, node)| node)
+    }
+}
+
 #[derive(Default)]
 pub struct TopicStore {
     pub nodes: Vec<TopicNode>,
@@ -46,10 +68,12 @@ pub struct TopicStore {
     pub ignored_messages: u64,
     payload_bytes: usize,
     arrival_count: usize,
+    arrivals_by_size: BySize,
     /// How long arrival times are kept, in milliseconds (0 = the default).
     arrival_window_ms: u64,
     record_values: bool,
     value_count: usize,
+    values_by_size: BySize,
     topic_name_bytes: usize,
 }
 
@@ -92,7 +116,6 @@ impl TopicStore {
         self.ingest_at(message, now_ms());
     }
 
-    /// Turns recording of numeric payloads on or off. Turning it off frees what was kept.
     /// When a budget is full, a topic with little history takes a point from the topic that
     /// holds the most, so quiet or new topics are not starved by busy ones.
     fn make_room_for_small_topic(&mut self, index: usize, wants_value: bool) {
@@ -104,16 +127,22 @@ impl TopicStore {
         let wants_value =
             wants_value && self.value_count >= VALUE_BUDGET && node.values.len() < SMALL_HISTORY;
         if wants_arrival
-            && let Some(largest) = self.nodes.iter_mut().max_by_key(|node| node.arrivals.len())
-            && largest.arrivals.pop_front().is_some()
+            && let Some(largest) = self.arrivals_by_size.largest()
+            && let Some(node) = self.nodes.get_mut(largest)
+            && node.arrivals.pop_front().is_some()
         {
+            let left = node.arrivals.len();
             self.arrival_count -= 1;
+            self.arrivals_by_size.resized(largest, left + 1, left);
         }
         if wants_value
-            && let Some(largest) = self.nodes.iter_mut().max_by_key(|node| node.values.len())
-            && largest.values.pop_front().is_some()
+            && let Some(largest) = self.values_by_size.largest()
+            && let Some(node) = self.nodes.get_mut(largest)
+            && node.values.pop_front().is_some()
         {
+            let left = node.values.len();
             self.value_count -= 1;
+            self.values_by_size.resized(largest, left + 1, left);
         }
     }
 
@@ -126,6 +155,7 @@ impl TopicStore {
         children.get(label).copied()
     }
 
+    /// Turns recording of numeric payloads on or off. Turning it off frees what was kept.
     pub fn set_record_values(&mut self, record: bool) {
         self.record_values = record;
         if !record {
@@ -133,6 +163,7 @@ impl TopicStore {
                 node.values = VecDeque::new();
             }
             self.value_count = 0;
+            self.values_by_size = BySize::default();
         }
     }
 
@@ -156,7 +187,8 @@ impl TopicStore {
     /// Drops arrival times older than the retention window, on every topic.
     pub fn prune_arrivals(&mut self, now_ms: u64) {
         let cutoff = now_ms.saturating_sub(self.arrival_window());
-        for node in &mut self.nodes {
+        for (index, node) in self.nodes.iter_mut().enumerate() {
+            let (arrivals, values) = (node.arrivals.len(), node.values.len());
             while node.arrivals.front().is_some_and(|&at| at < cutoff) {
                 node.arrivals.pop_front();
                 self.arrival_count -= 1;
@@ -165,14 +197,14 @@ impl TopicStore {
                 node.values.pop_front();
                 self.value_count -= 1;
             }
+            self.arrivals_by_size
+                .resized(index, arrivals, node.arrivals.len());
+            self.values_by_size
+                .resized(index, values, node.values.len());
         }
     }
 
     /// Like `ingest`, with the arrival time given in milliseconds since the Unix epoch.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "older than this rule; split it when it changes"
-    )]
     pub fn ingest_at(&mut self, mut message: ReceivedMessage, at_ms: u64) {
         self.message_count += 1;
         let parts: Vec<_> = message.topic.split('/').collect();
@@ -255,7 +287,6 @@ impl TopicStore {
         };
         // The value is read before the payload is truncated for storage.
         let number = parse_number(&message.payload);
-        self.make_room_for_small_topic(index, number.is_some() && self.record_values);
         let Some(node) = self.nodes.get_mut(index) else {
             return;
         };
@@ -277,12 +308,18 @@ impl TopicStore {
         self.payload_bytes += message.payload.len();
         node.latest = Some(message);
         node.messages += 1;
+        self.record_history(index, at_ms, value);
+    }
+
+    /// Adds one message to the history of a topic, within the limits.
+    fn record_history(&mut self, index: usize, at_ms: u64, value: Option<f64>) {
+        self.make_room_for_small_topic(index, value.is_some());
+        let cutoff = at_ms.saturating_sub(self.arrival_window());
+        let Some(node) = self.nodes.get_mut(index) else {
+            return;
+        };
+        let (arrivals, values) = (node.arrivals.len(), node.values.len());
         // Remember only when it arrived, not the payload, to keep memory use small.
-        let cutoff = at_ms.saturating_sub(if self.arrival_window_ms == 0 {
-            DEFAULT_ARRIVAL_WINDOW_MS
-        } else {
-            self.arrival_window_ms
-        });
         while node.arrivals.front().is_some_and(|&at| at < cutoff) {
             node.arrivals.pop_front();
             self.arrival_count -= 1;
@@ -320,6 +357,10 @@ impl TopicStore {
                 self.value_count += 1;
             }
         }
+        self.arrivals_by_size
+            .resized(index, arrivals, node.arrivals.len());
+        self.values_by_size
+            .resized(index, values, node.values.len());
     }
 
     pub fn topic_path(&self, index: usize) -> Option<String> {
@@ -627,6 +668,15 @@ mod tests {
         assert_eq!(store.value_count, values.len());
     }
 
+    /// What `BySize` should hold, counted from the topics themselves.
+    fn sizes(store: &TopicStore, size: impl Fn(&TopicNode) -> usize) -> BTreeSet<(usize, usize)> {
+        let sizes = store.nodes.iter().map(size).enumerate();
+        sizes
+            .filter(|&(_, size)| size > 0)
+            .map(|(index, size)| (size, index))
+            .collect()
+    }
+
     /// Any order of messages, clean-ups and setting changes must leave the running totals
     /// equal to what is really stored, or the memory limits stop working.
     #[test]
@@ -673,6 +723,14 @@ mod tests {
                 assert_eq!(store.arrival_count, arrivals, "{place}");
                 let values: usize = store.nodes.iter().map(|node| node.values.len()).sum();
                 assert_eq!(store.value_count, values, "{place}");
+                assert_eq!(
+                    store.arrivals_by_size.0,
+                    sizes(&store, |node| node.arrivals.len())
+                );
+                assert_eq!(
+                    store.values_by_size.0,
+                    sizes(&store, |node| node.values.len())
+                );
                 let messages: u64 = store.nodes.iter().map(|node| node.messages).sum();
                 assert_eq!(store.message_count, messages, "{place}");
             }
@@ -702,6 +760,8 @@ mod tests {
         }
         assert_eq!(store.arrival_count, ARRIVAL_BUDGET);
         assert_eq!(store.value_count, VALUE_BUDGET);
+        store.arrivals_by_size = BySize(sizes(&store, |node| node.arrivals.len()));
+        store.values_by_size = BySize(sizes(&store, |node| node.values.len()));
         store
     }
 
@@ -732,6 +792,32 @@ mod tests {
         let busy = store.nodes.iter().find(|node| node.label == "0").unwrap();
         assert_eq!(busy.arrivals.back(), Some(&1_100));
         assert_eq!(busy.values.back(), Some(&(1_100, 2.0)));
+    }
+
+    /// With a full memory and many topics, a message must not cost much more than usual.
+    #[test]
+    fn a_full_memory_does_not_make_messages_slow() {
+        const TOPICS: usize = 15_000;
+        let mut stores = [TopicStore::default(), full_store()];
+        for store in &mut stores {
+            store.set_record_values(true);
+            for index in 0..TOPICS {
+                store.ingest_at(message(&format!("quiet/{index}"), "1"), 1_001);
+            }
+        }
+        // The fastest of a few rounds, so that other work on the computer does not matter.
+        let mut fastest = [std::time::Duration::MAX; 2];
+        for _ in 0..10 {
+            for (store, fastest) in stores.iter_mut().zip(&mut fastest) {
+                let start = std::time::Instant::now();
+                for index in 0..500 {
+                    store.ingest_at(message(&format!("quiet/{index}"), "2"), 1_002);
+                }
+                *fastest = start.elapsed().min(*fastest);
+            }
+        }
+        let [normal, full] = fastest;
+        assert!(full < normal * 5, "normal: {normal:?}, full: {full:?}");
     }
 
     #[test]

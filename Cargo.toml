@@ -21,6 +21,10 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
+# Puts the icon in the Windows program.
+[target.'cfg(windows)'.build-dependencies]
+winresource = { version = "0.1.34", default-features = false }
+
 [dev-dependencies]
 # A broker with TLS for the end-to-end tests.
 rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
@@ -28,6 +32,14 @@ tokio = { version = "1.54.1", features = ["io-util"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 # Headless windows for layout tests.
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
+# How much memory the app uses, for the memory tests.
+memory-stats = "1.2.0"
+
+# Draws the headless window for videos of the end-to-end tests.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["test-support"] }
+gpui_wgpu = { package = "gpui-pre-wgpu", version = "=0.3.16", features = ["font-kit", "test-support"] }
+image = { version = "0.25", default-features = false }
 
 # Strict on purpose: a rule that is broken fails the check. Prefer fixing the code. If a rule is
 # really wrong somewhere, use `#[expect(clippy::rule, reason = "...")]` on that one place.
