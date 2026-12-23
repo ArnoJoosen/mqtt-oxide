@@ -37,3 +37,62 @@ impl ExplorerState {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{model::ReceivedMessage, state::InspectorState};
+
+    fn receive(explorer: &mut ExplorerState, topic: &str, payload: &str) {
+        let before = explorer.node_count();
+        explorer.topics.ingest(ReceivedMessage {
+            topic: topic.into(),
+            payload: payload.into(),
+            original_size: payload.len(),
+            qos: 0,
+            retained: false,
+        });
+        explorer.finish_batch(before);
+    }
+
+    #[test]
+    fn the_first_message_is_selected_and_later_ones_do_not_take_over() {
+        let mut explorer = ExplorerState::default();
+        receive(&mut explorer, "home/temp", "21");
+        let selected = explorer.selected.unwrap();
+        assert_eq!(
+            explorer.topics.topic_path(selected).as_deref(),
+            Some("home/temp")
+        );
+        receive(&mut explorer, "a", "1");
+        assert_eq!(explorer.selected, Some(selected));
+    }
+
+    #[test]
+    fn a_reset_clears_the_topics_but_keeps_the_choices_of_the_user() {
+        let mut explorer = ExplorerState::default();
+        explorer.topics.set_arrival_window(60_000);
+        explorer.topics.set_record_values(true);
+        receive(&mut explorer, "home/temp", "21");
+        explorer.reset();
+        assert_eq!(explorer.node_count(), 0);
+        assert!(explorer.topics.rows.is_empty() && explorer.selected.is_none());
+        assert_eq!(explorer.topics.arrival_window(), 60_000);
+        assert!(explorer.topics.records_values());
+    }
+
+    #[test]
+    fn the_inspector_follows_the_selected_topic() {
+        let mut explorer = ExplorerState::default();
+        let mut inspector = InspectorState::default();
+        receive(&mut explorer, "a", r#"{"on":true}"#);
+        inspector.sync(&explorer);
+        assert_eq!(inspector.json.copy_value("/on").as_deref(), Some("true"));
+        receive(&mut explorer, "a", r#"{"on":false}"#);
+        inspector.sync(&explorer);
+        assert_eq!(inspector.json.copy_value("/on").as_deref(), Some("false"));
+        explorer.selected = None;
+        inspector.sync(&explorer);
+        assert!(inspector.json.kind().is_none());
+    }
+}

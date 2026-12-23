@@ -1,4 +1,5 @@
 use std::{
+    io::ErrorKind,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -9,8 +10,8 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use async_channel::{Receiver, Sender, TrySendError};
 use rumqttc::{
-    AsyncClient, ConnectionError, Event, Incoming, MqttOptions, Outgoing, QoS, SubscribeFilter,
-    SubscribeReasonCode, Transport,
+    AsyncClient, ConnectReturnCode, ConnectionError, Event, Incoming, MqttOptions, Outgoing, QoS,
+    StateError, SubscribeFilter, SubscribeReasonCode, TlsError, Transport,
 };
 use tokio::sync::oneshot;
 use uuid::Uuid;
@@ -19,6 +20,45 @@ use crate::{
     config,
     model::{ConnectionProfile, ConnectionState, ReceivedMessage},
 };
+
+/// What a session needs to know besides the connection profile.
+#[derive(Clone)]
+pub struct NetworkSettings {
+    pub connect_timeout_seconds: u64,
+    pub subscribe_timeout: Duration,
+    pub keep_alive: Duration,
+    /// Certificate of the test broker, trusted next to those of the system.
+    #[cfg(test)]
+    pub test_certificate: Option<rustls::pki_types::CertificateDer<'static>>,
+}
+
+impl Default for NetworkSettings {
+    fn default() -> Self {
+        Self {
+            connect_timeout_seconds: config::CONNECT_TIMEOUT_SECONDS,
+            subscribe_timeout: Duration::from_secs(config::SUBSCRIBE_TIMEOUT_SECONDS),
+            keep_alive: config::KEEP_ALIVE,
+            #[cfg(test)]
+            test_certificate: None,
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn network_settings() -> NetworkSettings {
+    NetworkSettings::default()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Lets a test shorten the timeouts for the sessions it starts.
+    pub static TEST_SETTINGS: std::cell::RefCell<NetworkSettings> = Default::default();
+}
+
+#[cfg(test)]
+fn network_settings() -> NetworkSettings {
+    TEST_SETTINGS.with_borrow(Clone::clone)
+}
 
 pub struct Session {
     pub receiver: Receiver<ReceivedMessage>,
@@ -31,6 +71,7 @@ impl Session {
     pub fn start(profile: &ConnectionProfile) -> Result<Self> {
         profile.validate_for_connection()?;
         let profile = profile.clone();
+        let settings = network_settings();
         let (sender, receiver) = async_channel::bounded(config::MESSAGE_QUEUE);
         let state = Arc::new(Mutex::new(ConnectionState::Connecting));
         let dropped = Arc::new(AtomicU64::new(0));
@@ -53,7 +94,7 @@ impl Session {
                         return;
                     }
                 };
-                let options = match options(&profile) {
+                let options = match options(&profile, &settings) {
                     Ok(options) => options,
                     Err(error) => {
                         set_state(&worker_state, ConnectionState::Failed(format!("{error:#}")));
@@ -62,6 +103,7 @@ impl Session {
                 };
                 runtime.block_on(run(
                     options,
+                    settings,
                     sender,
                     worker_state,
                     worker_dropped,
@@ -101,10 +143,10 @@ fn set_state(state: &Mutex<ConnectionState>, next: ConnectionState) {
     *state.lock().unwrap_or_else(|error| error.into_inner()) = next;
 }
 
-fn options(profile: &ConnectionProfile) -> Result<MqttOptions> {
+fn options(profile: &ConnectionProfile, settings: &NetworkSettings) -> Result<MqttOptions> {
     let id = Uuid::new_v4().simple().to_string();
     let mut options = MqttOptions::new(format!("oxide-{}", &id[..16]), &profile.host, profile.port);
-    options.set_keep_alive(config::KEEP_ALIVE);
+    options.set_keep_alive(settings.keep_alive);
     options.set_clean_session(true);
     options.set_max_packet_size(config::MAX_PACKET_BYTES, config::MAX_PACKET_BYTES);
     if !profile.username.is_empty() {
@@ -118,6 +160,10 @@ fn options(profile: &ConnectionProfile) -> Result<MqttOptions> {
             added > 0,
             "No usable system CA certificates were found for TLS."
         );
+        #[cfg(test)]
+        if let Some(certificate) = &settings.test_certificate {
+            roots.add(certificate.clone())?;
+        }
         let config = rustls::ClientConfig::builder()
             .with_root_certificates(roots)
             .with_no_client_auth();
@@ -126,8 +172,38 @@ fn options(profile: &ConnectionProfile) -> Result<MqttOptions> {
     Ok(options)
 }
 
+/// Whether connecting again can help. A refused login or a broken packet would only fail again.
+fn worth_retrying(error: &ConnectionError) -> bool {
+    match error {
+        ConnectionError::MqttState(error) => match error {
+            // The broker closed the connection or stopped answering, such as during a restart.
+            StateError::ConnectionAborted | StateError::AwaitPingResp | StateError::Io(_) => true,
+            // The connection was cut in the middle of a packet.
+            StateError::Deserialization(rumqttc::Error::Io(_)) => true,
+            _ => false,
+        },
+        // The TLS library reports a bad certificate or answer as invalid data. Anything else
+        // means that the connection was cut.
+        ConnectionError::Tls(TlsError::Io(error)) => error.kind() != ErrorKind::InvalidData,
+        ConnectionError::ConnectionRefused(code) => {
+            matches!(code, ConnectReturnCode::ServiceUnavailable)
+        }
+        ConnectionError::Tls(_) | ConnectionError::NotConnAck(_) => false,
+        _ => true,
+    }
+}
+
+/// Whether the answer to the login was not MQTT, such as from a web server.
+fn is_foreign_answer(error: &ConnectionError) -> bool {
+    matches!(
+        error,
+        ConnectionError::NotConnAck(_) | ConnectionError::MqttState(StateError::Deserialization(_))
+    )
+}
+
 async fn run(
     options: MqttOptions,
+    settings: NetworkSettings,
     sender: Sender<ReceivedMessage>,
     state: Arc<Mutex<ConnectionState>>,
     dropped: Arc<AtomicU64>,
@@ -136,9 +212,12 @@ async fn run(
     let (client, mut event_loop) = AsyncClient::new(options, 16);
     event_loop
         .network_options
-        .set_connection_timeout(config::CONNECT_TIMEOUT_SECONDS);
+        .set_connection_timeout(settings.connect_timeout_seconds);
     let mut retry_seconds = config::RETRY_FIRST_SECONDS;
     let mut subscription_deadline = None;
+    // Whether the current connection got past the login, and whether any connection did.
+    let mut logged_in = false;
+    let mut found_broker = false;
 
     loop {
         let result = tokio::select! {
@@ -162,7 +241,7 @@ async fn run(
             _ = tokio::time::sleep_until(subscription_deadline.unwrap_or_else(||
                 tokio::time::Instant::now() + Duration::from_secs(86400))),
                 if subscription_deadline.is_some() => {
-                set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", config::SUBSCRIBE_TIMEOUT_SECONDS)));
+                set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", settings.subscribe_timeout.as_secs())));
                 return;
             }
             result = event_loop.poll() => result,
@@ -170,11 +249,11 @@ async fn run(
 
         match result {
             Ok(Event::Incoming(Incoming::ConnAck(_))) => {
+                logged_in = true;
+                found_broker = true;
                 set_state(&state, ConnectionState::Subscribing);
-                subscription_deadline = Some(
-                    tokio::time::Instant::now()
-                        + Duration::from_secs(config::SUBSCRIBE_TIMEOUT_SECONDS),
-                );
+                subscription_deadline =
+                    Some(tokio::time::Instant::now() + settings.subscribe_timeout);
                 if let Err(error) = client.try_subscribe_many([
                     SubscribeFilter::new("#".into(), QoS::AtLeastOnce),
                     SubscribeFilter::new("$SYS/#".into(), QoS::AtLeastOnce),
@@ -218,26 +297,40 @@ async fn run(
                     Err(TrySendError::Full(_)) => {
                         dropped.fetch_add(1, Ordering::Relaxed);
                     }
-                    Err(TrySendError::Closed(_)) => return,
+                    // The session is being dropped. `cancelled` was signalled first, so the next
+                    // round says goodbye to the broker.
+                    Err(TrySendError::Closed(_)) => {}
                 }
             }
             Ok(_) => {}
             Err(error) => {
                 subscription_deadline = None;
-                if matches!(
-                    error,
-                    ConnectionError::ConnectionRefused(_)
-                        | ConnectionError::Tls(_)
-                        | ConnectionError::MqttState(_)
-                        | ConnectionError::NotConnAck(_)
-                ) {
+                let foreign = !std::mem::take(&mut logged_in) && is_foreign_answer(&error);
+                if foreign && !found_broker {
+                    set_state(
+                        &state,
+                        ConnectionState::Failed(
+                            "This address does not answer like an MQTT broker. Check the host and port.".into(),
+                        ),
+                    );
+                    return;
+                }
+                // Where a broker was before, it is likely a proxy that reports a restart.
+                if !foreign && !worth_retrying(&error) {
                     set_state(&state, ConnectionState::Failed(error.to_string()));
                     return;
                 }
+                let reason = match error {
+                    // Some web servers wait forever for a login they understand.
+                    ConnectionError::NetworkTimeout if !found_broker => {
+                        "No MQTT broker answered at this address. Check the host and port".into()
+                    }
+                    error => error.to_string(),
+                };
                 set_state(
                     &state,
                     ConnectionState::Reconnecting(format!(
-                        "{error}. Retrying in {retry_seconds}s."
+                        "{reason}. Retrying in {retry_seconds}s."
                     )),
                 );
                 tokio::select! {

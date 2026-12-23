@@ -66,6 +66,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .gap_1()
                                 .child(
                                     Button::new("toggle-activity")
+                                        .debug_selector(|| "toggle-activity".into())
                                         .ghost()
                                         .xsmall()
                                         .icon(if show_activity {
@@ -96,6 +97,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         "Copy hex"
                                     };
                                     Button::new("copy-payload")
+                                        .debug_selector(|| "copy-payload".into())
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Copy)
@@ -175,6 +177,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 )
                 .children(is_scalar(message, &view.active().inspector.json).then(|| {
                     Button::new("copy-scalar-value")
+                        .debug_selector(|| "copy-value".into())
                         .ghost()
                         .xsmall()
                         .icon(IconName::Copy)

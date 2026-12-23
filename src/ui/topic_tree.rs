@@ -81,8 +81,13 @@ pub(super) fn render(
                                     node.label.clone()
                                 };
                                 let count = node.messages;
+                                let selector = |part: &str| {
+                                    let path = this.active().explorer.topics.topic_path(row.node);
+                                    format!("{part}:{}", path.unwrap_or_default())
+                                };
                                 div()
                                     .id(row.node)
+                                    .debug_selector(|| selector("topic"))
                                     .group("topic-row")
                                     .relative()
                                     .h(rem(style::TREE_ROW_HEIGHT))
@@ -111,6 +116,7 @@ pub(super) fn render(
                                             .child(
                                                 div()
                                                     .id(("toggle-topic", row.node))
+                                                    .debug_selector(|| selector("topic-arrow"))
                                                     .w(rem(style::TREE_ARROW_WIDTH))
                                                     .flex_shrink_0()
                                                     .child(if !has_children {
@@ -162,6 +168,7 @@ pub(super) fn render(
                                             .group_hover("topic-row", |style| style.visible())
                                             .child(
                                                 Button::new(("copy-topic", row.node))
+                                                    .debug_selector(|| selector("topic-copy"))
                                                     .ghost()
                                                     .xsmall()
                                                     .icon(IconName::Copy)

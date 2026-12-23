@@ -34,6 +34,7 @@ fn menu_row(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -56,6 +57,7 @@ fn menu_row(
 fn action_row(id: &'static str, label: &'static str, cx: &Context<MqttOxide>) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -73,6 +75,7 @@ fn section_row(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -130,6 +133,7 @@ pub(super) fn settings_menu(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> im
                 .child(
                     div()
                         .id("settings-connections")
+                        .debug_selector(|| "menu:Connections".into())
                         .px_2()
                         .py_0p5()
                         .rounded_control()
@@ -248,6 +252,7 @@ pub(super) fn quick_open_panel(
     menu_panel("quick-open", style::QUICK_MENU_WIDTH, cx)
         .child(
             div()
+                .debug_selector(|| "quick-search".into())
                 .p_1()
                 .child(Input::new(&view.profile_filter).small().cleanable(true)),
         )
@@ -275,6 +280,7 @@ pub(super) fn quick_open_panel(
             let open = view.is_open(id);
             div()
                 .id(format!("quick-{id}"))
+                .debug_selector(|| format!("quick-open:{}", profile.name))
                 .px_2()
                 .py_0p5()
                 .rounded_control()

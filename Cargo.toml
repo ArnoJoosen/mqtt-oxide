@@ -22,5 +22,9 @@ tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"]
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 
 [dev-dependencies]
+# A broker with TLS for the end-to-end tests.
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "ring"] }
+tokio = { version = "1.54.1", features = ["io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 # Headless windows for layout tests.
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

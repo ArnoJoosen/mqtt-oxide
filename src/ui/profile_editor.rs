@@ -79,6 +79,11 @@ impl ProfileEditor {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub(super) fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     fn save(&mut self, cx: &mut Context<Self>) {
         let port = match self.port.read(cx).value().trim().parse::<u16>() {
             Ok(port) if port != 0 => port,
@@ -107,6 +112,7 @@ impl ProfileEditor {
 
 fn field(label: &'static str, input: &Entity<InputState>, cx: &App) -> gpui::Div {
     div()
+        .debug_selector(|| format!("field:{label}"))
         .w_full()
         .min_w_0()
         .flex()
@@ -177,6 +183,7 @@ impl Render for ProfileEditor {
             )
             .child(
                 Checkbox::new("profile-tls")
+                    .debug_selector(|| "editor-tls".into())
                     .label("Use TLS")
                     .checked(self.draft.use_tls)
                     .on_change(cx.listener(|this, checked, _, cx| {
@@ -217,12 +224,14 @@ impl Render for ProfileEditor {
                     .gap_2()
                     .child(
                         Button::new("cancel-profile")
+                            .debug_selector(|| "editor-cancel".into())
                             .small()
                             .label("Cancel")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Cancel))),
                     )
                     .child(
                         Button::new("save-profile")
+                            .debug_selector(|| "editor-save".into())
                             .small()
                             .primary()
                             .label("Save profile")

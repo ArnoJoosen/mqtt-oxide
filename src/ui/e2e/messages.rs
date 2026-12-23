@@ -1,0 +1,130 @@
+use gpui::TestAppContext;
+
+use super::{
+    app::{TestApp, latest},
+    broker::{Broker, Rules},
+};
+use crate::config;
+
+#[gpui::test]
+fn the_selected_message_follows_the_broker(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/kitchen/temp", "21.5");
+    broker.retain("home/door", "open");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/door", "open");
+    let rows = ["home", "home/door", "home/kitchen", "home/kitchen/temp"];
+    assert_eq!(app.topic_rows(), rows);
+
+    app.click("topic:home/door");
+    assert_eq!(app.selected_topic().as_deref(), Some("home/door"));
+    app.click("copy-payload");
+    assert_eq!(app.clipboard(), "open");
+
+    broker.publish("home/door", "closed");
+    app.wait_for_message("home/door", "closed");
+    app.click("copy-value");
+    assert_eq!(app.clipboard(), "closed");
+}
+
+#[gpui::test]
+fn topics_fold_and_their_path_can_be_copied(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/kitchen/temp", "21.5");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/kitchen/temp", "21.5");
+
+    app.hover("topic:home/kitchen/temp");
+    app.click("topic-copy:home/kitchen/temp");
+    assert_eq!(app.clipboard(), "home/kitchen/temp");
+
+    app.click("topic-arrow:home/kitchen");
+    assert_eq!(app.topic_rows(), ["home", "home/kitchen"]);
+    // A new topic does not open the branch again.
+    broker.publish("home/kitchen/light", "on");
+    app.wait_for_message("home/kitchen/light", "on");
+    assert_eq!(app.topic_rows(), ["home", "home/kitchen"]);
+    app.click("topic-arrow:home/kitchen");
+    assert_eq!(app.topic_rows().len(), 4);
+}
+
+#[gpui::test]
+fn json_can_be_folded_and_copied(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    let payload = r#"{"room":"kitchen","sensor":{"temp":21.5}}"#;
+    broker.retain("home", payload);
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home", payload);
+    assert!(app.shows("json:/sensor/temp"));
+
+    app.click("json:/sensor");
+    assert!(!app.shows("json:/sensor/temp"));
+    app.click("json-expand-all");
+    assert!(app.shows("json:/sensor/temp"));
+    app.click("json-collapse-all");
+    assert!(!app.shows("json:/room"));
+
+    app.click("json-raw-mode");
+    assert!(!app.shows("json:"));
+    app.click("json-raw-copy");
+    assert_eq!(app.clipboard(), payload);
+    app.click("json-tree-mode");
+    assert!(app.shows("json:"));
+}
+
+#[gpui::test]
+fn unusual_payloads_are_shown_safely(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("binary", [0x00, 0xff, 0x10]);
+    broker.retain("empty", "");
+    let large = "x".repeat(config::PREVIEW_BYTES + 100);
+    broker.retain("large", &large);
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("large", &large[..config::PREVIEW_BYTES]);
+
+    for (topic, copied) in [
+        ("binary", "00 ff 10"),
+        ("empty", ""),
+        ("large", &large[..config::PREVIEW_BYTES]),
+    ] {
+        app.click(&format!("topic:{topic}"));
+        app.click("copy-payload");
+        assert_eq!(app.clipboard(), copied, "{topic}");
+    }
+    // Only a complete value can be copied as a value.
+    assert!(!app.shows("copy-value"));
+}
+
+#[gpui::test]
+fn a_flood_of_messages_is_counted_and_the_app_keeps_working(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    let mut app = TestApp::connected(&broker, cx);
+    let sent = 20 * config::MESSAGE_QUEUE;
+    for index in 0..sent {
+        broker.publish(&format!("flood/{}", index % 50), index.to_string());
+    }
+    // Every message is either in the tree or counted as skipped.
+    app.wait_until("the whole flood", |view| {
+        let workspace = view.active();
+        let received = workspace.explorer.topics.message_count;
+        received + workspace.connection.dropped_messages() == sent as u64
+    });
+    broker.publish("after", "still here");
+    app.wait_for_message("after", "still here");
+    app.click("topic:after");
+    assert_eq!(app.selected_topic().as_deref(), Some("after"));
+}
+
+#[gpui::test]
+fn refused_system_topics_do_not_stop_the_others(cx: &mut TestAppContext) {
+    let broker = Broker::with_rules(Rules {
+        deny_system_topics: true,
+        ..Rules::default()
+    });
+    let mut app = TestApp::connected(&broker, cx);
+    let detail = app.read(|view| view.active().connection.state().detail().map(str::to_owned));
+    assert!(detail.unwrap().contains("$SYS/#"));
+    broker.publish("home/temp", "21.5");
+    app.wait_for_message("home/temp", "21.5");
+    assert!(app.read(|view| !latest(view.active(), "home/temp").unwrap().retained));
+}

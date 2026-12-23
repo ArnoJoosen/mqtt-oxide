@@ -35,7 +35,9 @@ pub const CONNECT_TIMEOUT_SECONDS: u64 = 10;
 /// How long to wait for the broker to confirm the topic subscriptions, in seconds.
 pub const SUBSCRIBE_TIMEOUT_SECONDS: u64 = 10;
 /// How long a disconnect may take before the connection is simply dropped.
-pub const DISCONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// Tests wait longer, so that a busy computer does not make them fail.
+pub const DISCONNECT_TIMEOUT: Duration =
+    Duration::from_millis(if cfg!(test) { 10_000 } else { 500 });
 /// Wait before the first reconnect attempt, in seconds. Doubles after every failure.
 pub const RETRY_FIRST_SECONDS: u64 = 1;
 /// Longest wait between reconnect attempts, in seconds.

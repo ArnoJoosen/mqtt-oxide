@@ -55,6 +55,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .child(div().text_title().child("Connections"))
                         .child(
                             Button::new("close-connection-manager")
+                                .debug_selector(|| "manager-close".into())
                                 .ghost()
                                 .xsmall()
                                 .icon(IconName::Close)
@@ -101,6 +102,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 .child(
                                     div()
                                         .id(format!("manage-open-{id}"))
+                                        .debug_selector(|| format!("manager-open:{}", profile.name))
                                         .flex_1()
                                         .min_w_0()
                                         .cursor_pointer()
@@ -142,6 +144,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         .gap_1()
                                         .child(
                                             Button::new(format!("confirm-delete-{id}"))
+                                                .debug_selector(|| "delete-confirm".into())
                                                 .xsmall()
                                                 .danger()
                                                 .label("Delete")
@@ -152,6 +155,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         )
                                         .child(
                                             Button::new(format!("cancel-delete-{id}"))
+                                                .debug_selector(|| "delete-cancel".into())
                                                 .xsmall()
                                                 .ghost()
                                                 .label("Cancel")
@@ -168,6 +172,9 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         .gap_1()
                                         .child(
                                             Button::new(format!("manage-edit-{id}"))
+                                                .debug_selector(|| {
+                                                    format!("manager-edit:{}", profile.name)
+                                                })
                                                 .ghost()
                                                 .xsmall()
                                                 .icon(gpui_kit_assets::IconName::Settings2)
@@ -181,6 +188,9 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         )
                                         .child(
                                             Button::new(format!("manage-delete-{id}"))
+                                                .debug_selector(|| {
+                                                    format!("manager-delete:{}", profile.name)
+                                                })
                                                 .ghost()
                                                 .xsmall()
                                                 .icon(gpui_kit_assets::IconName::Trash)
@@ -207,6 +217,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         )
                         .child(
                             Button::new("manager-new-connection")
+                                .debug_selector(|| "manager-new".into())
                                 .small()
                                 .primary()
                                 .icon(IconName::Plus)
