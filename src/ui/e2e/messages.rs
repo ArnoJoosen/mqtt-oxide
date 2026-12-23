@@ -79,14 +79,11 @@ fn unusual_payloads_are_shown_safely(cx: &mut TestAppContext) {
     broker.retain("empty", "");
     let large = "x".repeat(config::PREVIEW_BYTES + 100);
     broker.retain("large", &large);
+    let preview = large.split_at(config::PREVIEW_BYTES).0;
     let mut app = TestApp::connected(&broker, cx);
-    app.wait_for_message("large", &large[..config::PREVIEW_BYTES]);
+    app.wait_for_message("large", preview);
 
-    for (topic, copied) in [
-        ("binary", "00 ff 10"),
-        ("empty", ""),
-        ("large", &large[..config::PREVIEW_BYTES]),
-    ] {
+    for (topic, copied) in [("binary", "00 ff 10"), ("empty", ""), ("large", preview)] {
         app.click(&format!("topic:{topic}"));
         app.click("copy-payload");
         assert_eq!(app.clipboard(), copied, "{topic}");

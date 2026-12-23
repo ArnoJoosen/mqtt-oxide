@@ -28,3 +28,42 @@ tokio = { version = "1.54.1", features = ["io-util"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
 # Headless windows for layout tests.
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
+
+# Strict on purpose: a rule that is broken fails the check. Prefer fixing the code. If a rule is
+# really wrong somewhere, use `#[expect(clippy::rule, reason = "...")]` on that one place.
+# `clippy.toml` has the exceptions for tests.
+[lints.rust]
+unsafe_code = "forbid"
+unused_qualifications = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+# Only used for drawing, where a rounded number is fine.
+cast_precision_loss = "allow"
+# Its replacement for `assert!(list.is_empty())` is harder to read.
+assert_is_empty = "allow"
+
+# These can crash the app.
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+string_slice = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+unwrap_used = "deny"
+
+# Ignored errors and leftovers.
+dbg_macro = "deny"
+exit = "deny"
+let_underscore_must_use = "deny"
+mem_forget = "deny"
+or_fun_call = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
+redundant_clone = "deny"
+
+# A rule can only be switched off with a reason, and only while it is still needed.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"

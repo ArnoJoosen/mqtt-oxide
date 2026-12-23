@@ -106,7 +106,7 @@ impl Broker {
     pub fn send_raw(&self, bytes: &[u8]) {
         for subscriber in &mut lock(&self.state).subscribers {
             // A client that just left is not an error.
-            let _ = subscriber.write_all(bytes);
+            subscriber.write_all(bytes).ok();
         }
     }
 
@@ -120,7 +120,7 @@ impl Broker {
     /// Cuts every connection without a goodbye, like a network failure.
     pub fn drop_connections(&self) {
         for subscriber in lock(&self.state).subscribers.drain(..) {
-            let _ = subscriber.shutdown(Shutdown::Both);
+            subscriber.shutdown(Shutdown::Both).ok();
         }
     }
 
@@ -142,12 +142,14 @@ impl Drop for Broker {
         lock(&self.state).stopped = true;
         self.drop_connections();
         // Wakes the listener, so that its thread sees `stopped`.
-        let _ = TcpStream::connect(("127.0.0.1", self.port));
+        TcpStream::connect(("127.0.0.1", self.port)).ok();
     }
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
-    state.lock().unwrap_or_else(|error| error.into_inner())
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn serve(mut stream: TcpStream, state: &Mutex<State>) -> Result<()> {
@@ -155,11 +157,12 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> Result<()> {
         let (kind, body) = read_packet(&mut stream)?;
         let fault = lock(state).fault;
         match (kind >> 4, fault) {
-            (_, Some(Fault::Silent)) => {}
+            (_, Some(Fault::Silent))
+            | (8, Some(Fault::NoSubscribeAnswer))
+            | (12, Some(Fault::NoPingAnswer)) => {}
             (1, Some(Fault::HangUp)) => return Ok(()),
             (1, Some(Fault::Refuse(code))) => return stream.write_all(&[0x20, 2, 0, code]),
             (1, Some(Fault::Answer(bytes))) => return stream.write_all(bytes),
-            (8, Some(Fault::NoSubscribeAnswer)) | (12, Some(Fault::NoPingAnswer)) => {}
             // CONNECT
             (1, _) => {
                 let mut state = lock(state);
@@ -244,7 +247,7 @@ fn packet(kind: u8, body: &[u8]) -> Vec<u8> {
     let mut packet = vec![kind];
     let mut length = body.len();
     loop {
-        let byte = (length & 0x7f) as u8;
+        let byte = u8::try_from(length & 0x7f).unwrap();
         length >>= 7;
         packet.push(if length > 0 { byte | 0x80 } else { byte });
         if length == 0 {
@@ -256,7 +259,7 @@ fn packet(kind: u8, body: &[u8]) -> Vec<u8> {
 }
 
 pub fn publish_packet(topic: &str, payload: &[u8], retained: bool) -> Vec<u8> {
-    let mut body = (topic.len() as u16).to_be_bytes().to_vec();
+    let mut body = u16::try_from(topic.len()).unwrap().to_be_bytes().to_vec();
     body.extend_from_slice(topic.as_bytes());
     body.extend_from_slice(payload);
     packet(0x30 | u8::from(retained), &body)

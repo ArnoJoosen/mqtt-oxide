@@ -328,9 +328,10 @@ fn tls_to_a_broker_without_tls_fails_clearly(cx: &mut TestAppContext) {
     std::thread::spawn(move || {
         use std::io::{Read, Write};
         let (mut stream, _) = listener.accept().unwrap();
-        let _ = stream.read(&mut [0; 4096]);
-        let _ = stream.write_all(&[0x20, 2, 0, 0, 0, 0, 0, 0]);
-        let _ = stream.read(&mut [0; 4096]);
+        assert!(stream.read(&mut [0; 4096]).unwrap() > 0);
+        stream.write_all(&[0x20, 2, 0, 0, 0, 0, 0, 0]).ok();
+        // Wait until the app hangs up.
+        while matches!(stream.read(&mut [0; 4096]), Ok(read) if read > 0) {}
     });
     save(ConnectionProfile {
         port,

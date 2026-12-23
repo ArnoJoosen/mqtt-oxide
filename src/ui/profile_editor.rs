@@ -70,7 +70,7 @@ impl ProfileEditor {
         }
     }
 
-    pub(super) fn initial_focus(&self, cx: &gpui::App) -> gpui::FocusHandle {
+    pub(super) fn initial_focus(&self, cx: &App) -> gpui::FocusHandle {
         self.name.focus_handle(cx)
     }
 
@@ -172,10 +172,10 @@ impl Render for ProfileEditor {
                 div()
                     .flex()
                     .gap_3()
-                    .when(compact, |row| row.flex_col())
+                    .when(compact, Styled::flex_col)
                     .child(
                         field("Broker host (without mqtt://)", &self.host, cx)
-                            .when(!compact, |field| field.flex_1()),
+                            .when(!compact, Styled::flex_1),
                     )
                     .child(field("Port", &self.port, cx).when(!compact, |field| {
                         field.w(rem(style::EDITOR_LABEL_WIDTH)).flex_shrink_0()
@@ -195,15 +195,9 @@ impl Render for ProfileEditor {
                 div()
                     .flex()
                     .gap_3()
-                    .when(compact, |row| row.flex_col())
-                    .child(
-                        field("Username", &self.username, cx)
-                            .when(!compact, |field| field.flex_1()),
-                    )
-                    .child(
-                        field("Password", &self.password, cx)
-                            .when(!compact, |field| field.flex_1()),
-                    ),
+                    .when(compact, Styled::flex_col)
+                    .child(field("Username", &self.username, cx).when(!compact, Styled::flex_1))
+                    .child(field("Password", &self.password, cx).when(!compact, Styled::flex_1)),
             )
             .child(
                 div()

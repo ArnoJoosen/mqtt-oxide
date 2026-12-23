@@ -27,6 +27,12 @@ cargo test
 
 Run one group with `cargo test e2e`.
 
+## Lint rules
+
+The rules are in `Cargo.toml` under `[lints]`, and they are strict on purpose. The app must not contain code that can crash, such as `unwrap()` or `list[index]`; tests may.
+
+Fix the code instead of switching a rule off. If a rule is really wrong in one place, put `#[expect(clippy::rule, reason = "...")]` there.
+
 ## Linux libraries
 
 Fedora:
@@ -75,10 +81,9 @@ The result is in `dist/`. It only runs on systems at least as new as yours, so s
 
 ## CI
 
-Every pull request and every push to `develop` runs all tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
+Every pull request and every push to `develop` checks the formatting, runs the linter and runs all tests. The AppImage is only built for a release, or when you start CI by hand; then you find it under **Artifacts** of the run. If a test fails, no AppImage is made.
 
-- GitHub: `.github/workflows/ci.yml`
-- Forgejo: `.forgejo/workflows/ci.yml`, needs an x86_64 runner with the label `docker`
+The steps are in `.github/workflows/ci.yml`.
 
 ## Releases
 
@@ -86,4 +91,4 @@ Every pull request and every push to `develop` runs all tests. The AppImage is o
 2. Merge `develop` into `main`.
 3. Publish a GitHub release with the tag `v` plus that version, such as `v0.1.0`. CI adds the AppImage.
 
-On Forgejo, pushing the tag creates the release. CI stops if the tag and the version differ.
+CI stops if the tag and the version differ.

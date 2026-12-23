@@ -52,7 +52,7 @@ fn network_settings() -> NetworkSettings {
 #[cfg(test)]
 thread_local! {
     /// Lets a test shorten the timeouts for the sessions it starts.
-    pub static TEST_SETTINGS: std::cell::RefCell<NetworkSettings> = Default::default();
+    pub static TEST_SETTINGS: std::cell::RefCell<NetworkSettings> = std::cell::RefCell::default();
 }
 
 #[cfg(test)]
@@ -122,7 +122,7 @@ impl Session {
     pub fn state(&self) -> ConnectionState {
         self.state
             .lock()
-            .unwrap_or_else(|error| error.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -134,18 +134,20 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+            stop.send(()).ok();
         }
     }
 }
 
 fn set_state(state: &Mutex<ConnectionState>, next: ConnectionState) {
-    *state.lock().unwrap_or_else(|error| error.into_inner()) = next;
+    *state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = next;
 }
 
 fn options(profile: &ConnectionProfile, settings: &NetworkSettings) -> Result<MqttOptions> {
     let id = Uuid::new_v4().simple().to_string();
-    let mut options = MqttOptions::new(format!("oxide-{}", &id[..16]), &profile.host, profile.port);
+    let mut options = MqttOptions::new(format!("oxide-{id:.16}"), &profile.host, profile.port);
     options.set_keep_alive(settings.keep_alive);
     options.set_clean_session(true);
     options.set_max_packet_size(config::MAX_PACKET_BYTES, config::MAX_PACKET_BYTES);
@@ -177,9 +179,11 @@ fn worth_retrying(error: &ConnectionError) -> bool {
     match error {
         ConnectionError::MqttState(error) => match error {
             // The broker closed the connection or stopped answering, such as during a restart.
-            StateError::ConnectionAborted | StateError::AwaitPingResp | StateError::Io(_) => true,
-            // The connection was cut in the middle of a packet.
-            StateError::Deserialization(rumqttc::Error::Io(_)) => true,
+            // The last one means that it was cut in the middle of a packet.
+            StateError::ConnectionAborted
+            | StateError::AwaitPingResp
+            | StateError::Io(_)
+            | StateError::Deserialization(rumqttc::Error::Io(_)) => true,
             _ => false,
         },
         // The TLS library reports a bad certificate or answer as invalid data. Anything else
@@ -201,6 +205,10 @@ fn is_foreign_answer(error: &ConnectionError) -> bool {
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 async fn run(
     options: MqttOptions,
     settings: NetworkSettings,
@@ -225,21 +233,21 @@ async fn run(
             _ = &mut cancelled => {
                 // Only flush an existing connection; stopping must never open a new socket.
                 if event_loop.network.is_some() {
-                    let _ = client.try_disconnect();
-                    let _ = tokio::time::timeout(config::DISCONNECT_TIMEOUT, async {
+                    client.try_disconnect().ok();
+                    tokio::time::timeout(config::DISCONNECT_TIMEOUT, async {
                         loop {
                             match event_loop.poll().await {
                                 Ok(Event::Outgoing(Outgoing::Disconnect)) | Err(_) => break,
                                 _ => {},
                             }
                         }
-                    }).await;
+                    }).await.ok();
                 }
                 set_state(&state, ConnectionState::Disconnected);
                 return;
             }
-            _ = tokio::time::sleep_until(subscription_deadline.unwrap_or_else(||
-                tokio::time::Instant::now() + Duration::from_secs(86400))),
+            () = tokio::time::sleep_until(subscription_deadline.unwrap_or_else(||
+                tokio::time::Instant::now() + Duration::from_hours(24))),
                 if subscription_deadline.is_some() => {
                 set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", settings.subscribe_timeout.as_secs())));
                 return;
@@ -284,22 +292,22 @@ async fn run(
                 set_state(&state, ConnectionState::Connected { system_topics });
             }
             Ok(Event::Incoming(Incoming::Publish(publish))) => {
+                let preview = publish.payload.get(..config::PREVIEW_BYTES);
+                let preview = preview.unwrap_or(&publish.payload);
                 let message = ReceivedMessage {
                     topic: publish.topic,
                     original_size: publish.payload.len(),
-                    payload: publish.payload[..publish.payload.len().min(config::PREVIEW_BYTES)]
-                        .to_vec(),
+                    payload: preview.to_vec(),
                     qos: publish.qos as u8,
                     retained: publish.retain,
                 };
                 match sender.try_send(message) {
-                    Ok(()) => {}
                     Err(TrySendError::Full(_)) => {
                         dropped.fetch_add(1, Ordering::Relaxed);
                     }
-                    // The session is being dropped. `cancelled` was signalled first, so the next
-                    // round says goodbye to the broker.
-                    Err(TrySendError::Closed(_)) => {}
+                    // Closed means that the session is being dropped. `cancelled` was signalled
+                    // first, so the next round says goodbye to the broker.
+                    Ok(()) | Err(TrySendError::Closed(_)) => {}
                 }
             }
             Ok(_) => {}
@@ -335,7 +343,7 @@ async fn run(
                 );
                 tokio::select! {
                     _ = &mut cancelled => { set_state(&state, ConnectionState::Disconnected); return; }
-                    _ = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
+                    () = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
                 }
                 retry_seconds = (retry_seconds * 2).min(config::RETRY_MAX_SECONDS);
             }

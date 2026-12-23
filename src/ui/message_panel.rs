@@ -9,6 +9,10 @@ use gpui_component::{
     scroll::ScrollableElement,
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement + Styled {
     let selected = view
         .active()
@@ -21,7 +25,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         .inspector
         .json
         .kind()
-        .is_some_and(|kind| kind.is_container());
+        .is_some_and(super::super::json::JsonKind::is_container);
     let show_activity = view.settings.show_activity;
     let structured = container && !view.active().inspector.json.show_raw;
     let scalar_color = message
@@ -131,11 +135,10 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(
-                            message
-                                .map(|message| message.topic.clone())
-                                .unwrap_or_else(|| "No topic selected".into()),
-                        ),
+                        .child(message.map_or_else(
+                            || "No topic selected".into(),
+                            |message| message.topic.clone(),
+                        )),
                 )
                 .children(message.map(|message| {
                     div()

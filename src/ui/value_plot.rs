@@ -129,7 +129,7 @@ mod tests {
         assert!(
             samples
                 .iter()
-                .any(|&(ago, value)| ago == 20_000 && value == 1.0)
+                .any(|&(ago, value)| ago == 20_000 && (value - 1.0).abs() < f64::EPSILON)
         );
         assert!(resample(&VecDeque::new(), 100_000, 72_000).is_empty());
     }

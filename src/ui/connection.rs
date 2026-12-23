@@ -1,6 +1,6 @@
 use gpui::Context;
 
-use super::MqttOxide;
+use super::{MqttOxide, Tab};
 
 impl MqttOxide {
     /// Connects or disconnects the selected tab.
@@ -17,18 +17,19 @@ impl MqttOxide {
     }
 
     pub(super) fn connect_tab(&mut self, tab_id: u64, cx: &mut Context<Self>) {
-        let Some(index) = self.tab_index(tab_id) else {
-            return;
-        };
-        let Some(profile) = self.tabs[index]
-            .workspace
-            .profile_id
+        let Some(profile) = self
+            .tabs
+            .iter()
+            .find(|tab| tab.workspace.id == tab_id)
+            .and_then(|tab| tab.workspace.profile_id)
             .and_then(|id| self.profile(id))
             .cloned()
         else {
             return;
         };
-        let tab = &mut self.tabs[index];
+        let Some(tab) = self.tab_mut(tab_id) else {
+            return;
+        };
         tab.poll_task = None;
         if tab.workspace.connect(&profile) {
             tab.poll_task = Some(cx.spawn(async move |entity, cx| {
@@ -47,23 +48,23 @@ impl MqttOxide {
     }
 
     fn disconnect_tab(&mut self, tab_id: u64, cx: &mut Context<Self>) {
-        if let Some(index) = self.tab_index(tab_id) {
-            self.tabs[index].poll_task = None;
-            self.tabs[index].workspace.disconnect();
+        if let Some(tab) = self.tab_mut(tab_id) {
+            tab.poll_task = None;
+            tab.workspace.disconnect();
         }
         cx.notify();
     }
 
-    fn tab_index(&self, tab_id: u64) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.workspace.id == tab_id)
+    fn tab_mut(&mut self, tab_id: u64) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|tab| tab.workspace.id == tab_id)
     }
 
     /// Drains one tab's queued messages. Returns whether polling should continue.
     fn poll_tab(&mut self, tab_id: u64, cx: &mut Context<Self>) -> bool {
-        let Some(index) = self.tab_index(tab_id) else {
+        let Some(tab) = self.tab_mut(tab_id) else {
             return false;
         };
-        let outcome = self.tabs[index].workspace.poll();
+        let outcome = tab.workspace.poll();
         if outcome.changed {
             cx.notify();
         }

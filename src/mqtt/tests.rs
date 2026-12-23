@@ -18,7 +18,7 @@ fn broker(
         let stream = loop {
             match listener.accept() {
                 Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
                     ensure!(Instant::now() < deadline, "Client did not connect");
                     thread::sleep(Duration::from_millis(5));
                 }
@@ -87,9 +87,9 @@ fn session(port: u16) -> Result<Session> {
 }
 
 /// Keeps the fake broker's socket open until the client hangs up. Closing it straight after
-/// the SubAck can reset the connection before the client has read the reply.
+/// the `SubAck` can reset the connection before the client has read the reply.
 fn hold_open(stream: &mut TcpStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
     let mut buffer = [0; 64];
     while matches!(stream.read(&mut buffer), Ok(read) if read > 0) {}
 }
@@ -196,7 +196,7 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
 
 #[test]
 fn only_network_failures_are_retried() {
-    let lost = || std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+    let lost = || std::io::Error::from(ErrorKind::ConnectionReset);
     for error in [
         ConnectionError::Io(lost()),
         ConnectionError::NetworkTimeout,

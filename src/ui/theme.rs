@@ -25,6 +25,10 @@ pub fn init(settings: &Settings, system: WindowAppearance, cx: &mut App) {
     apply(settings, system, cx);
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "a broken theme file must not stop the app, and there is no log file"
+)]
 fn register_themes(cx: &mut App) {
     let registry = ThemeRegistry::global_mut(cx);
     if let Err(error) = registry.load_themes_from_str(BUNDLED_THEMES) {

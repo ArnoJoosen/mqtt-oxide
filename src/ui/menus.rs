@@ -197,40 +197,44 @@ pub(super) fn tab_list_panel(
 ) -> impl IntoElement + use<> {
     menu_panel("tab-list-menu", style::QUICK_MENU_WIDTH, cx)
         .child(menu_heading("More tabs", cx))
-        .children(hidden.iter().map(|&index| {
-            let tab = &view.tabs[index];
-            div()
-                .id(("tab-row", tab.workspace.id))
-                .debug_selector(move || format!("tab-row-{index}"))
-                .px_2()
-                .py_1()
-                .rounded_control()
-                .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().accent))
-                .flex()
-                .items_center()
-                .gap_2()
-                .children(
-                    tab.workspace
-                        .profile_id
-                        .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
-                )
-                .child(
+        .children(
+            hidden
+                .iter()
+                .filter_map(|&index| Some((index, view.tabs.get(index)?)))
+                .map(|(index, tab)| {
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(view.tab_name(tab)),
-                )
-                .child(
-                    div()
-                        .size(rem(style::STATUS_DOT))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(tabs::status_color(tab.workspace.connection.state(), cx)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.select_tab(index, cx)))
-        }))
+                        .id(("tab-row", tab.workspace.id))
+                        .debug_selector(move || format!("tab-row-{index}"))
+                        .px_2()
+                        .py_1()
+                        .rounded_control()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(cx.theme().accent))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .children(
+                            tab.workspace
+                                .profile_id
+                                .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(view.tab_name(tab)),
+                        )
+                        .child(
+                            div()
+                                .size(rem(style::STATUS_DOT))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(tabs::status_color(tab.workspace.connection.state(), cx)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.select_tab(index, cx)))
+                }),
+        )
 }
 
 /// Quick picker from the "+" button: the last few connections used that are not open yet, and

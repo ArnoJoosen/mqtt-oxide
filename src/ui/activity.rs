@@ -35,6 +35,10 @@ fn interval_label(ms: u64) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(
     view: &MqttOxide,
     width: gpui::Pixels,
@@ -48,7 +52,7 @@ pub(super) fn render(
     let now = workspace.history_time();
     let muted = cx.theme().muted_foreground;
     let window_ms = view.settings.activity_window_ms();
-    let window_minutes = (window_ms / 60_000) as u32;
+    let window_minutes = window_ms / 60_000;
 
     let row = |label: &'static str, value: String| {
         div()
@@ -110,9 +114,9 @@ pub(super) fn render(
                                     } else {
                                         format!("{minutes}m")
                                     })
-                                    .selected(minutes == window_minutes)
+                                    .selected(u64::from(minutes) == window_minutes)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.set_activity_window(minutes, cx)
+                                        this.set_activity_window(minutes, cx);
                                     }))
                             },
                         ))),
@@ -178,9 +182,7 @@ fn plot_section(
         return div().into_any_element();
     }
     let body = node.filter(|_| enabled).map(|node| {
-        if !node.values.is_empty() {
-            value_plot::render(&node.values, now, window_ms, cx).into_any_element()
-        } else {
+        if node.values.is_empty() {
             div()
                 .text_xs()
                 .text_color(muted)
@@ -189,6 +191,8 @@ fn plot_section(
                      plotting is switched on.",
                 )
                 .into_any_element()
+        } else {
+            value_plot::render(&node.values, now, window_ms, cx).into_any_element()
         }
     });
     div()
