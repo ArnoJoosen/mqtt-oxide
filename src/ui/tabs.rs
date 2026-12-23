@@ -1,11 +1,11 @@
-use gpui::{App, Context, Hsla, MouseDownEvent, Window, div, prelude::*};
+use gpui::{App, Context, Hsla, MouseButton, MouseDownEvent, Window, div, prelude::*};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
     button::{Button, ButtonVariants},
 };
 
 use super::style::{self, StyleExt};
-use super::{Menu, MqttOxide, avatar, bar_layout::TabSplit, menus, scale::rem};
+use super::{Menu, MqttOxide, avatar, bar_layout::TabSplit, header, menus, scale::rem};
 use crate::model::ConnectionState;
 
 /// One tab per open connection, with a "+" button to open another. Meant to sit inside
@@ -84,14 +84,18 @@ fn tab_strip(view: &MqttOxide, visible: &[usize], cx: &mut Context<MqttOxide>) -
                             this.close_tab(index, cx);
                         })),
                 )
+                // The bar can be the title bar: a press on a tab must not move the window, nor
+                // a double click maximize it.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
                     this.select_tab(index, cx);
                 }))
         }))
 }
 
 fn new_tab_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
-    div()
+    header::control("new-tab-control")
         .debug_selector(|| "new-tab".into())
         .relative()
         .flex_shrink_0()
@@ -126,7 +130,7 @@ fn tab_list_button(
     hidden: &[usize],
     cx: &mut Context<MqttOxide>,
 ) -> impl IntoElement {
-    div()
+    header::control("tab-list-control")
         .debug_selector(|| "tab-list".into())
         .relative()
         .flex_shrink_0()

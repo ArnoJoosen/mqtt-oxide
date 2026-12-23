@@ -4,12 +4,12 @@
 //! The sums below repeat the paddings and gaps used in `header.rs` and `tabs.rs`. A test in
 //! `header.rs` compares them with the drawn layout, so it fails when the two drift apart.
 
-use gpui::{Pixels, Window, px};
+use gpui::{App, Pixels, Window, px};
 
 use super::{
     header,
     scale::{content_width, rem},
-    style,
+    style, window_buttons,
 };
 use crate::model::ConnectionState;
 
@@ -28,7 +28,7 @@ pub(super) struct TabSplit {
 }
 
 /// Decides which tabs to show. `names` are the tab titles in order.
-pub(super) fn split(names: &[String], active: usize, window: &Window) -> TabSplit {
+pub(super) fn split(names: &[String], active: usize, window: &Window, cx: &App) -> TabSplit {
     let widths: Vec<Pixels> = names.iter().map(|name| tab_width(name, window)).collect();
     let bar = content_width(window);
     // Bar padding, menu button and its gap, gap before the status, "+" and its gap.
@@ -36,7 +36,11 @@ pub(super) fn split(names: &[String], active: usize, window: &Window) -> TabSpli
         16.0 + ICON_BUTTON + 8.0 + 16.0 + TAB_GAP + ICON_BUTTON,
         window,
     );
-    let room = bar - fixed - widest_status(window);
+    let room = bar
+        - fixed
+        - widest_status(window)
+        - window_buttons::width(window, cx)
+        - drag_space(window);
     fit(
         &widths,
         active,
@@ -89,6 +93,15 @@ pub(super) fn status_width(state: &ConnectionState, window: &Window) -> Pixels {
     scaled(style::STATUS_DOT + 8.0 + 12.0 + BUTTON_PADDING, window)
         + text_width(state.label(), window)
         + text_width(header::connect_label(state), window)
+}
+
+/// Space that tabs leave free to move the window by, when the bar is the title bar.
+pub(super) fn drag_space(window: &Window) -> Pixels {
+    if header::draws_title_bar(window) {
+        scaled(style::DRAG_SPACE, window)
+    } else {
+        px(0.0)
+    }
 }
 
 /// The widest the status can get. Using this instead of the current state keeps tabs from

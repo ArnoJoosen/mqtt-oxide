@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    # Not main: it only gets code that was already tested on develop.
+    branches: [develop]
+    paths-ignore: ["**.md"]
   pull_request:
   # The AppImage is added to the release.
   release:
@@ -38,6 +40,8 @@ jobs:
 
   appimage:
     name: AppImage
+    # Only for a release, or when started by hand.
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
     needs: [unit-tests]
     runs-on: ubuntu-latest
     # An old distribution, so the AppImage also runs on older systems.

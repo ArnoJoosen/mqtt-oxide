@@ -7,9 +7,10 @@
 
 use std::rc::Rc;
 
-use gpui::{App, WindowAppearance};
+use gpui::{App, WindowAppearance, px};
 use gpui_component::{Theme, ThemeConfig, ThemeMode, ThemeRegistry};
 
+use super::style::WINDOW_RADIUS;
 use crate::{
     model::{Appearance, Settings},
     storage,
@@ -78,6 +79,15 @@ pub fn apply(settings: &Settings, system: WindowAppearance, cx: &mut App) {
         theme.dark_theme = dark;
     });
     Theme::change(mode, None, cx);
+    // gpui-component keeps the radius of the previous theme when the new one has none.
+    Theme::update(cx, |theme| {
+        let config = if mode.is_dark() {
+            &theme.dark_theme
+        } else {
+            &theme.light_theme
+        };
+        theme.window_radius = px(config.window_radius.unwrap_or(WINDOW_RADIUS) as f32);
+    });
 }
 
 /// The named theme if it exists for this mode, otherwise the built-in default.

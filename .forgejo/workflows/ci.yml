@@ -3,7 +3,8 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    # Not main: it only gets code that was already tested on develop.
+    branches: [develop]
     # A version tag also creates a release with the AppImage.
     tags: ["v*", "[0-9]*"]
   pull_request:
@@ -53,6 +54,8 @@ jobs:
 
   appimage:
     name: AppImage
+    # Only for a release, or when started by hand.
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [unit-tests]
     # Must match a label of your runner.
     runs-on: docker
