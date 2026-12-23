@@ -112,6 +112,10 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
         }))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     uniform_list(
         format!(
@@ -122,8 +126,8 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         view.active().inspector.json.rows.len(),
         cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
             range
-                .map(|index| {
-                    let row = &this.active().inspector.json.rows[index];
+                .filter_map(|index| this.active().inspector.json.rows.get(index))
+                .map(|row| {
                     let path = row.path.clone();
                     let copy_path = row.path.clone();
                     let color = type_color(row.kind, cx.theme());
@@ -201,7 +205,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                             div()
                                 .flex_shrink_0()
                                 .invisible()
-                                .group_hover("json-row", |style| style.visible())
+                                .group_hover("json-row", Styled::visible)
                                 .child(
                                     Button::new(format!("copy-json-{}", row.path))
                                         .ghost()

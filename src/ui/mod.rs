@@ -392,7 +392,7 @@ impl MqttOxide {
         tab.workspace
             .profile_id
             .and_then(|id| self.profile(id))
-            .map_or("Connection".to_owned(), |profile| profile.name.clone())
+            .map_or_else(|| "Connection".to_owned(), |profile| profile.name.clone())
     }
 
     fn is_open(&self, profile_id: Uuid) -> bool {
@@ -531,6 +531,10 @@ impl MqttOxide {
 }
 
 impl Render for MqttOxide {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "older than this rule; split it when it changes"
+    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let names: Vec<_> = self.tabs.iter().map(|tab| self.tab_name(tab)).collect();
         let tab_split = bar_layout::split(&names, self.active_tab, window, cx);
@@ -669,7 +673,7 @@ impl Render for MqttOxide {
                         .justify_center()
                         .p_4()
                         .rounded_window(corners)
-                        .bg(rgba(0x000000a0))
+                        .bg(rgba(style::BACKDROP))
                         .children(header::popup_title_bar(window, cx))
                         .child(editor.clone()),
                 )

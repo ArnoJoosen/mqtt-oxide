@@ -29,8 +29,12 @@ pub fn is_scalar(message: &ReceivedMessage, document: &crate::json::JsonDocument
 
 pub fn scalar_value(message: &ReceivedMessage, document: &crate::json::JsonDocument) -> String {
     match document.kind() {
-        Some(crate::json::JsonKind::String) => document.copy_value("").unwrap(),
-        Some(kind) if !kind.is_container() => text_preview(message).unwrap().trim().to_owned(),
+        Some(crate::json::JsonKind::String) => {
+            document.copy_value("").unwrap_or_else(|| preview(message))
+        }
+        Some(kind) if !kind.is_container() => {
+            text_preview(message).map_or_else(|| preview(message), |text| text.trim().to_owned())
+        }
         _ => preview(message),
     }
 }
@@ -41,7 +45,8 @@ pub fn text_preview(message: &ReceivedMessage) -> Option<&str> {
         Err(error)
             if message.payload.len() < message.original_size && error.error_len().is_none() =>
         {
-            std::str::from_utf8(&message.payload[..error.valid_up_to()]).ok()
+            let valid = message.payload.get(..error.valid_up_to())?;
+            std::str::from_utf8(valid).ok()
         }
         Err(_) => None,
     }?;

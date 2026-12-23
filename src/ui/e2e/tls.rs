@@ -54,7 +54,7 @@ impl TlsDoor {
             runtime.block_on(async {
                 tokio::select! {
                     _ = stopped => {}
-                    _ = serve => {}
+                    () = serve => {}
                 }
             });
         });
@@ -89,8 +89,8 @@ async fn serve(
         let left = interruptions.load(Ordering::SeqCst);
         if left > 0 {
             // Read the start of the handshake, then hang up.
-            let _ = stream.readable().await;
-            let _ = stream.try_read(&mut [0; 4096]);
+            stream.readable().await.ok();
+            stream.try_read(&mut [0; 4096]).ok();
             interruptions.store(left - 1, Ordering::SeqCst);
             continue;
         }

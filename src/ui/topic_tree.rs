@@ -7,6 +7,10 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(
     width: Pixels,
     view: &MqttOxide,
@@ -70,9 +74,12 @@ pub(super) fn render(
                     view.active().explorer.topics.rows.len(),
                     cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         range
-                            .map(|index| {
-                                let row = this.active().explorer.topics.rows[index];
-                                let node = &this.active().explorer.topics.nodes[row.node];
+                            .filter_map(|index| {
+                                let topics = &this.active().explorer.topics;
+                                let row = *topics.rows.get(index)?;
+                                Some((row, topics.nodes.get(row.node)?))
+                            })
+                            .map(|(row, node)| {
                                 let has_children = !node.children.is_empty();
                                 let selected = this.active().explorer.selected == Some(row.node);
                                 let label = if node.label.is_empty() {
@@ -165,7 +172,7 @@ pub(super) fn render(
                                             .right_1()
                                             .bg(cx.theme().muted)
                                             .invisible()
-                                            .group_hover("topic-row", |style| style.visible())
+                                            .group_hover("topic-row", Styled::visible)
                                             .child(
                                                 Button::new(("copy-topic", row.node))
                                                     .debug_selector(|| selector("topic-copy"))

@@ -35,64 +35,68 @@ fn tab_strip(view: &MqttOxide, visible: &[usize], cx: &mut Context<MqttOxide>) -
         .items_center()
         .gap_1()
         .overflow_hidden()
-        .children(visible.iter().map(|&index| {
-            let tab = &view.tabs[index];
-            let selected = index == view.active_tab;
-            let name = view.tab_name(tab);
-            let dot = status_color(tab.workspace.connection.state(), cx);
-            div()
-                .id(("tab", tab.workspace.id))
-                .debug_selector(move || format!("tab-{index}"))
-                .h(rem(style::CONTROL_HEIGHT))
-                .min_w_0()
-                .max_w(rem(style::TAB_MAX_WIDTH))
-                .pl_2()
-                .pr_1()
-                .rounded_control()
-                .cursor_pointer()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_sm()
-                .when(selected, |tab| tab.bg(cx.theme().accent))
-                .when(!selected, |tab| {
-                    tab.text_color(cx.theme().muted_foreground)
-                        .hover(|style| style.bg(cx.theme().muted))
-                })
-                .children(
-                    tab.workspace
-                        .profile_id
-                        .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
-                )
-                .child(div().min_w_0().truncate().child(name))
-                .child(
+        .children(
+            visible
+                .iter()
+                .filter_map(|&index| Some((index, view.tabs.get(index)?)))
+                .map(|(index, tab)| {
+                    let selected = index == view.active_tab;
+                    let name = view.tab_name(tab);
+                    let dot = status_color(tab.workspace.connection.state(), cx);
                     div()
-                        .size(rem(style::STATUS_DOT))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(dot),
-                )
-                .child(
-                    Button::new(("close-tab", tab.workspace.id))
-                        .debug_selector(|| format!("close-tab-{index}"))
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::Close)
-                        .accessibility_label("Close tab")
-                        .tooltip("Close tab")
+                        .id(("tab", tab.workspace.id))
+                        .debug_selector(move || format!("tab-{index}"))
+                        .h(rem(style::CONTROL_HEIGHT))
+                        .min_w_0()
+                        .max_w(rem(style::TAB_MAX_WIDTH))
+                        .pl_2()
+                        .pr_1()
+                        .rounded_control()
+                        .cursor_pointer()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_sm()
+                        .when(selected, |tab| tab.bg(cx.theme().accent))
+                        .when(!selected, |tab| {
+                            tab.text_color(cx.theme().muted_foreground)
+                                .hover(|style| style.bg(cx.theme().muted))
+                        })
+                        .children(
+                            tab.workspace
+                                .profile_id
+                                .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
+                        )
+                        .child(div().min_w_0().truncate().child(name))
+                        .child(
+                            div()
+                                .size(rem(style::STATUS_DOT))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(dot),
+                        )
+                        .child(
+                            Button::new(("close-tab", tab.workspace.id))
+                                .debug_selector(|| format!("close-tab-{index}"))
+                                .ghost()
+                                .xsmall()
+                                .icon(IconName::Close)
+                                .accessibility_label("Close tab")
+                                .tooltip("Close tab")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.close_tab(index, cx);
+                                })),
+                        )
+                        // The bar can be the title bar: a press on a tab must not move the window, nor
+                        // a double click maximize it.
+                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
-                            this.close_tab(index, cx);
-                        })),
-                )
-                // The bar can be the title bar: a press on a tab must not move the window, nor
-                // a double click maximize it.
-                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.select_tab(index, cx);
-                }))
-        }))
+                            this.select_tab(index, cx);
+                        }))
+                }),
+        )
 }
 
 fn new_tab_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
@@ -111,7 +115,7 @@ fn new_tab_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoEle
                 .accessibility_label("Open connection")
                 .tooltip("Open connection")
                 .on_click(cx.listener(|this, event, window, cx| {
-                    this.toggle_menu(Menu::QuickOpen, event, window, cx)
+                    this.toggle_menu(Menu::QuickOpen, event, window, cx);
                 })),
         )
         .children((view.open_menu == Some(Menu::QuickOpen)).then(|| {
@@ -147,7 +151,7 @@ fn tab_list_button(
                 .accessibility_label("Show more tabs")
                 .tooltip("Show more tabs")
                 .on_click(cx.listener(|this, event, window, cx| {
-                    this.toggle_menu(Menu::MoreTabs, event, window, cx)
+                    this.toggle_menu(Menu::MoreTabs, event, window, cx);
                 })),
         )
         .children((view.open_menu == Some(Menu::MoreTabs)).then(|| {

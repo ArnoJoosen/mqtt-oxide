@@ -35,6 +35,10 @@ jobs:
       - name: Install build dependencies
         run: packaging/linux/install-build-deps.sh
       - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Run unit tests
         run: cargo test --locked
 

@@ -82,7 +82,9 @@ pub fn parse_number(payload: &[u8]) -> Option<f64> {
 pub fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 impl TopicStore {
@@ -94,26 +96,34 @@ impl TopicStore {
     /// When a budget is full, a topic with little history takes a point from the topic that
     /// holds the most, so quiet or new topics are not starved by busy ones.
     fn make_room_for_small_topic(&mut self, index: usize, wants_value: bool) {
-        if self.arrival_count >= ARRIVAL_BUDGET && self.nodes[index].arrivals.len() < SMALL_HISTORY
+        let Some(node) = self.nodes.get(index) else {
+            return;
+        };
+        let wants_arrival =
+            self.arrival_count >= ARRIVAL_BUDGET && node.arrivals.len() < SMALL_HISTORY;
+        let wants_value =
+            wants_value && self.value_count >= VALUE_BUDGET && node.values.len() < SMALL_HISTORY;
+        if wants_arrival
+            && let Some(largest) = self.nodes.iter_mut().max_by_key(|node| node.arrivals.len())
+            && largest.arrivals.pop_front().is_some()
         {
-            let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].arrivals.len());
-            if let Some(i) = largest
-                && self.nodes[i].arrivals.pop_front().is_some()
-            {
-                self.arrival_count -= 1;
-            }
+            self.arrival_count -= 1;
         }
         if wants_value
-            && self.value_count >= VALUE_BUDGET
-            && self.nodes[index].values.len() < SMALL_HISTORY
+            && let Some(largest) = self.nodes.iter_mut().max_by_key(|node| node.values.len())
+            && largest.values.pop_front().is_some()
         {
-            let largest = (0..self.nodes.len()).max_by_key(|&i| self.nodes[i].values.len());
-            if let Some(i) = largest
-                && self.nodes[i].values.pop_front().is_some()
-            {
-                self.value_count -= 1;
-            }
+            self.value_count -= 1;
         }
+    }
+
+    /// The node for one level below `parent`, or below the top when there is no parent.
+    fn child(&self, parent: Option<usize>, label: &str) -> Option<usize> {
+        let children = match parent {
+            Some(index) => &self.nodes.get(index)?.children,
+            None => &self.roots,
+        };
+        children.get(label).copied()
     }
 
     pub fn set_record_values(&mut self, record: bool) {
@@ -159,6 +169,10 @@ impl TopicStore {
     }
 
     /// Like `ingest`, with the arrival time given in milliseconds since the Unix epoch.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "older than this rule; split it when it changes"
+    )]
     pub fn ingest_at(&mut self, mut message: ReceivedMessage, at_ms: u64) {
         self.message_count += 1;
         let parts: Vec<_> = message.topic.split('/').collect();
@@ -179,21 +193,19 @@ impl TopicStore {
                 missing_label_bytes += label.len();
                 continue;
             }
-            let children = match parent {
-                Some(index) => &self.nodes[index].children,
-                None => &self.roots,
-            };
-            if let Some(&index) = children.get(*label) {
+            if let Some(index) = self.child(parent, label) {
                 parent = Some(index);
             } else {
                 missing = 1;
                 missing_label_bytes += label.len();
             }
         }
-        let new_topic =
-            missing > 0 || parent.is_some_and(|index| self.nodes[index].latest.is_none());
+        let new_topic = missing > 0
+            || parent
+                .and_then(|index| self.nodes.get(index))
+                .is_some_and(|node| node.latest.is_none());
         let added_name_bytes = missing_label_bytes * 2
-            + missing * std::mem::size_of::<Option<usize>>()
+            + missing * size_of::<Option<usize>>()
             + if new_topic {
                 message.topic.len() * 2
             } else {
@@ -209,11 +221,7 @@ impl TopicStore {
         self.topic_name_bytes += added_name_bytes;
         parent = None;
         for label in parts {
-            let existing = match parent {
-                Some(index) => self.nodes[index].children.get(label).copied(),
-                None => self.roots.get(label).copied(),
-            };
-            let index = existing.unwrap_or_else(|| {
+            let index = self.child(parent, label).unwrap_or_else(|| {
                 let index = self.nodes.len();
                 self.nodes.push(TopicNode {
                     parent,
@@ -230,24 +238,27 @@ impl TopicStore {
                 if system_topic {
                     self.collapsed.insert(index);
                 }
-                match parent {
-                    Some(parent) => {
-                        self.nodes[parent].children.insert(label.into(), index);
-                    }
-                    None => {
-                        self.roots.insert(label.into(), index);
-                    }
+                let siblings = match parent {
+                    Some(parent) => self.nodes.get_mut(parent).map(|node| &mut node.children),
+                    None => Some(&mut self.roots),
+                };
+                if let Some(siblings) = siblings {
+                    siblings.insert(label.into(), index);
                 }
                 index
             });
             parent = Some(index);
         }
 
-        let index = parent.expect("a nonempty topic has at least one level");
+        let Some(index) = parent else {
+            return;
+        };
         // The value is read before the payload is truncated for storage.
         let number = parse_number(&message.payload);
         self.make_room_for_small_topic(index, number.is_some() && self.record_values);
-        let node = &mut self.nodes[index];
+        let Some(node) = self.nodes.get_mut(index) else {
+            return;
+        };
         if node.latest.is_none() {
             node.topic = Some(message.topic.clone());
             self.topic_count += 1;
@@ -337,12 +348,12 @@ impl TopicStore {
             .collect();
         while let Some(row) = pending.pop() {
             self.rows.push(row);
-            if !self.collapsed.contains(&row.node) {
-                pending.extend(self.nodes[row.node].children.values().rev().map(|&node| {
-                    TopicRow {
-                        node,
-                        depth: row.depth + 1,
-                    }
+            if !self.collapsed.contains(&row.node)
+                && let Some(node) = self.nodes.get(row.node)
+            {
+                pending.extend(node.children.values().rev().map(|&node| TopicRow {
+                    node,
+                    depth: row.depth + 1,
                 }));
             }
         }
@@ -644,7 +655,7 @@ mod tests {
                             _ => "busy".to_owned(),
                         };
                         let payload = match next(3) {
-                            0 => "text".repeat(next(50) as usize),
+                            0 => "text".repeat(usize::try_from(next(50)).unwrap()),
                             _ => next(1000).to_string(),
                         };
                         store.ingest_at(message(&topic, &payload), now);

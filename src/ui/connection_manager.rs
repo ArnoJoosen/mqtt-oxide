@@ -11,6 +11,10 @@ use gpui_component::{
 use super::style::{self, StyleExt};
 use super::{MqttOxide, avatar, header, scale::rem};
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(
     view: &MqttOxide,
     window: &Window,
@@ -36,7 +40,7 @@ pub(super) fn render(
         .justify_center()
         .pt(rem(style::MANAGER_TOP_OFFSET))
         .px_4()
-        .bg(gpui::rgba(0x000000a0))
+        .bg(gpui::rgba(style::BACKDROP))
         .children(header::popup_title_bar(window, cx))
         .child(
             div()

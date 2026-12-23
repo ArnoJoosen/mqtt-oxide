@@ -28,6 +28,7 @@ fn config_dir() -> Result<PathBuf> {
 /// Tests never touch the real settings: every test runs on its own thread and gets its own
 /// empty folder, which is removed when the test ends.
 #[cfg(test)]
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as in the app")]
 fn config_dir() -> Result<PathBuf> {
     thread_local! {
         static DIRECTORY: tempfile::TempDir =
@@ -40,7 +41,7 @@ fn config_dir() -> Result<PathBuf> {
 #[cfg(test)]
 pub fn make_unwritable() {
     let directory = config_dir().unwrap();
-    let _ = fs::remove_dir_all(&directory);
+    fs::remove_dir_all(&directory).ok();
     fs::write(directory, "").unwrap();
 }
 

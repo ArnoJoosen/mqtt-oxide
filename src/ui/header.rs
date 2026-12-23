@@ -116,7 +116,7 @@ fn menu_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElemen
                 .accessibility_label("Menu")
                 .tooltip("Menu")
                 .on_click(cx.listener(|this, event, window, cx| {
-                    this.toggle_menu(Menu::Settings, event, window, cx)
+                    this.toggle_menu(Menu::Settings, event, window, cx);
                 })),
         )
         .children(
@@ -161,7 +161,7 @@ fn status_and_connect(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 .child(
                     Button::new("toggle-connection")
                         .small()
-                        .when(!active, |button| button.primary())
+                        .when(!active, ButtonVariants::primary)
                         .label(connect_label(state))
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
                 ),
@@ -282,7 +282,7 @@ mod tests {
         cx.simulate_window_decorations_change(
             handle,
             Decorations::Client {
-                tiling: Default::default(),
+                tiling: gpui::Tiling::default(),
             },
         );
         for width in [1600.0, 1200.0, 900.0, 700.0, 600.0] {
@@ -326,7 +326,7 @@ mod tests {
         cx.simulate_window_decorations_change(
             handle,
             Decorations::Client {
-                tiling: Default::default(),
+                tiling: gpui::Tiling::default(),
             },
         );
         view.update_in(cx, |view, window, cx| {
@@ -411,11 +411,14 @@ mod tests {
         let (view, cx) = window_with_tabs(1, cx);
         view.update(cx, |view, _| {
             view.menu_open_at_press = Some(true);
-            assert!(view.toggled(false, &ClickEvent::Keyboard(Default::default())));
+            assert!(view.toggled(
+                false,
+                &ClickEvent::Keyboard(gpui::KeyboardClickEvent::default())
+            ));
             assert!(view.menu_open_at_press.is_none());
             // With the mouse, the press already closed the menu, so it stays closed.
             view.menu_open_at_press = Some(true);
-            assert!(!view.toggled(false, &ClickEvent::Mouse(Default::default())));
+            assert!(!view.toggled(false, &ClickEvent::Mouse(gpui::MouseClickEvent::default())));
         });
     }
 
@@ -434,7 +437,7 @@ mod tests {
     #[gpui::test]
     fn opening_a_menu_with_the_keyboard_closes_the_others(cx: &mut TestAppContext) {
         let (view, cx) = window_with_tabs(MAX_CONNECTIONS, cx);
-        let enter = ClickEvent::Keyboard(Default::default());
+        let enter = ClickEvent::Keyboard(gpui::KeyboardClickEvent::default());
         view.update_in(cx, |view, window, cx| {
             for menu in [Menu::MoreTabs, Menu::QuickOpen, Menu::Settings] {
                 view.toggle_menu(menu, &enter, window, cx);

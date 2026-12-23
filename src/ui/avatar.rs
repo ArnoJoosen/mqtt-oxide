@@ -15,12 +15,9 @@ const GRID: usize = 5;
 fn pattern(id: Uuid) -> ([[bool; GRID]; GRID], f32) {
     let bytes = id.as_bytes();
     let mut cells = [[false; GRID]; GRID];
-    for row in 0..GRID {
-        for column in 0..=GRID / 2 {
-            let on = (bytes[row * 3 + column] & 1) == 1;
-            cells[row][column] = on;
-            cells[row][GRID - 1 - column] = on;
-        }
+    let on = |byte: &u8| byte & 1 == 1;
+    for (row, [a, b, c]) in cells.iter_mut().zip(bytes.as_chunks().0) {
+        *row = [on(a), on(b), on(c), on(b), on(a)];
     }
     // Avoid an empty avatar: light the centre column if nothing is set.
     if cells.iter().all(|row| row.iter().all(|cell| !cell)) {

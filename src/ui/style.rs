@@ -95,6 +95,8 @@ pub(super) const ARRIVAL_BAR_INSET: f32 = 3.0;
 /// Strength of the background tint of error and warning banners.
 pub(super) const BANNER_TINT: f32 = 0.15;
 
+/// Colour behind a pop-up: black, see-through (red, green, blue, opacity).
+pub(super) const BACKDROP: u32 = 0x0000_00a0;
 // Dialogs and pages.
 /// Width of a dialog or page in a small window, as a share of the window width.
 pub(super) const DIALOG_WIDTH_RATIO: f32 = 0.9;

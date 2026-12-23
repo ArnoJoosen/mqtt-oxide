@@ -190,10 +190,7 @@ fn append_rows(
     let text = match value {
         Value::Object(fields) => format!("{{{} fields}}", fields.len()),
         Value::Array(items) => format!("[{} items]", items.len()),
-        Value::String(value) => serde_json::to_string(value).unwrap(),
-        Value::Number(value) => value.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Null => "null".into(),
+        Value::String(_) | Value::Number(_) | Value::Bool(_) | Value::Null => value.to_string(),
     };
     rows.push(JsonRow {
         path: path.into(),
@@ -213,7 +210,7 @@ fn append_rows(
                 append_rows(
                     value,
                     &child_path(path, key),
-                    serde_json::to_string(key).unwrap(),
+                    Value::from(key.as_str()).to_string(),
                     depth + 1,
                     collapsed_paths,
                     rows,
