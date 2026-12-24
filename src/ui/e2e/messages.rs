@@ -4,7 +4,10 @@ use super::{
     app::{TestApp, latest},
     broker::{Broker, Rules},
 };
-use crate::config;
+use crate::{
+    config,
+    random::{self, Random},
+};
 
 #[gpui::test]
 fn the_selected_message_follows_the_broker(cx: &mut TestAppContext) {
@@ -124,4 +127,25 @@ fn refused_system_topics_do_not_stop_the_others(cx: &mut TestAppContext) {
     broker.publish("home/temp", "21.5");
     app.wait_for_message("home/temp", "21.5");
     assert!(app.read(|view| !latest(view.active(), "home/temp").unwrap().retained));
+}
+
+/// Draws anything that can arrive, and keeps working.
+#[gpui::test]
+fn random_messages_are_drawn_without_a_crash(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("selected", "first");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("selected", "first");
+    app.click("topic:selected");
+    for seed in random::seeds(100) {
+        let mut random = Random::new(seed);
+        // On its own topic to see it in the inspector, and on a strange one for the tree.
+        let payload = random.payload();
+        broker.publish(&format!("x{}", random.text(12)), random.payload());
+        broker.publish("selected", &payload);
+        app.wait_for_message("selected", &payload);
+        app.draw_time();
+    }
+    assert_eq!(app.status(), "Connected");
+    assert_eq!(app.selected_topic().as_deref(), Some("selected"));
 }

@@ -28,6 +28,16 @@ cargo test
 
 Run one group with `cargo test e2e`.
 
+### Random input
+
+Tests with `random` in their name try input that nobody thought of, see `src/random.rs`. A failed test prints the seed; the same seed always gives the same input. To try more, run `RANDOM_ROUNDS=20 cargo test random`.
+
+### The finished download
+
+`packaging/<system>/smoke-test.sh` starts the real download. On Linux it also opens a saved connection to a real Mosquitto broker, gets a message, and connects again after the broker restarts. On Windows and macOS it only checks that the window opens.
+
+The files in `packaging/smoke-test/` are saved in the format of version 0.1.0, to check that an update keeps the user's connections. Don't change them when the format changes; add new ones.
+
 ### Video of a test
 
 On Linux, an end-to-end test can record itself, to show that a feature works:
@@ -99,9 +109,10 @@ The Windows and macOS downloads are made by `packaging/windows/build-zip.sh` and
 |---|---|---|
 | `tests.yml` | Every pull request and every push to `develop` | Linux, in two jobs: formatting and linter; unit tests and then end-to-end tests |
 | `tests-windows-macos.yml` | A pull request to `main`, or by hand | Linter and all tests on Windows and macOS |
-| `release.yml` | A published release, by hand, or a pull request to `main` that changes the packaging | The Linux tests, then the downloads for Linux, Windows and macOS. A release gets them added; otherwise you find them under **Artifacts** of the run |
+| `release.yml` | A published release, by hand, or a pull request to `main` | The downloads for Linux, Windows and macOS, and whether they start. A release gets them added; otherwise you find them under **Artifacts** of the run |
+| `security.yml` | Every Monday, by hand, or a pull request that changes the libraries | Known security problems in the libraries. If one does not affect the app, add it to `deny.toml` with the reason |
 
-If the Linux tests fail, nothing is built. So merge into `main` only when Windows and macOS pass too.
+A pull request to `main` is the last gate before a release, so it runs everything: all tests on all three systems, 20 times as much random input, the downloads and whether they start, and the check of the libraries. Only merge it when every check is green.
 
 ## Releases
 

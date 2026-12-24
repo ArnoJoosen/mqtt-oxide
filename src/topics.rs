@@ -415,6 +415,7 @@ impl TopicStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random::{self, Random};
 
     fn message(topic: &str, payload: &str) -> ReceivedMessage {
         ReceivedMessage {
@@ -681,15 +682,9 @@ mod tests {
     /// equal to what is really stored, or the memory limits stop working.
     #[test]
     fn random_traffic_keeps_the_totals_correct() {
-        for seed in 1..=20u64 {
-            let mut random = seed;
-            // A fixed sequence per seed, so a failure can be repeated.
-            let mut next = move |limit: u64| {
-                random ^= random << 13;
-                random ^= random >> 7;
-                random ^= random << 17;
-                random % limit
-            };
+        for seed in random::seeds(20) {
+            let mut random = Random::new(seed);
+            let mut next = |limit: usize| random.below(limit) as u64;
             let mut store = TopicStore::default();
             let mut now = 1_000_000;
             for step in 0..3000 {
