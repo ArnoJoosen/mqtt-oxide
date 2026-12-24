@@ -20,6 +20,10 @@ concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Much more random input before a new version, see src/random.rs.
+  RANDOM_ROUNDS: ${{ github.base_ref == 'main' && 20 || 1 }}
+
 jobs:
   lint:
     name: Lint

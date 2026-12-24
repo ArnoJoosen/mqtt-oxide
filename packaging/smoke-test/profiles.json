@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "6f1c2a34-5b6d-4e7f-8a90-b1c2d3e4f506",
+      "name": "Home",
+      "host": "127.0.0.1",
+      "port": 18830,
+      "use_tls": false,
+      "username": "tester",
+      "password": "test-only"
+    }
+  ],
+  "selected_profile_id": "6f1c2a34-5b6d-4e7f-8a90-b1c2d3e4f506"
+}

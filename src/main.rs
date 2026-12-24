@@ -7,6 +7,8 @@ mod json;
 mod model;
 mod mqtt;
 mod payload;
+#[cfg(test)]
+mod random;
 mod state;
 mod storage;
 mod topics;

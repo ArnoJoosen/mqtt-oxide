@@ -3,14 +3,9 @@ name: Release
 on:
   release:
     types: [published]
-  # Before a new version: checks that the downloads can still be built, if something about
-  # them changed.
+  # Before a new version: checks that the downloads can be built and started.
   pull_request:
     branches: [main]
-    paths:
-      - packaging/**
-      - build.rs
-      - .github/workflows/release.yml
   # By hand: only builds the downloads, to try them out.
   workflow_dispatch:
 
@@ -23,6 +18,12 @@ jobs:
     # A pull request already runs them by itself.
     if: github.event_name != 'pull_request'
     uses: ./.github/workflows/tests.yml
+
+  security:
+    name: Security
+    # Not for the release itself: a problem found that day must not leave it half finished.
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/security.yml
 
   appimage:
     name: Linux
@@ -55,6 +56,37 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  # On another system than it was built on, like at the user.
+  start-appimage:
+    name: Start on Linux
+    needs: appimage
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install a virtual screen and a broker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            imagemagick libxkbcommon-x11-0 mesa-vulkan-drivers mosquitto mosquitto-clients \
+            xdotool xvfb
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*.AppImage"
+          path: dist
+          merge-multiple: true
+      - name: Start the app and connect to the broker
+        run: |
+          chmod +x dist/*.AppImage
+          packaging/linux/smoke-test.sh dist/*.AppImage
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failed-start
+          path: dist/smoke-test
+          if-no-files-found: ignore
+
   licenses:
     name: Licenses
     needs: tests
@@ -79,8 +111,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, script: packaging/windows/build-zip.sh, result: dist/*.zip }
-          - { name: macOS, os: macos-latest, script: packaging/macos/build-dmg.sh, result: dist/*.dmg }
+          - { name: Windows, os: windows-latest, folder: packaging/windows, script: build-zip.sh, result: dist/*.zip }
+          - { name: macOS, os: macos-latest, folder: packaging/macos, script: build-dmg.sh, result: dist/*.dmg }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -102,7 +134,9 @@ jobs:
       - name: Build
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: ${{ matrix.script }}
+        run: ${{ matrix.folder }}/${{ matrix.script }}
+      - name: Start the app
+        run: ${{ matrix.folder }}/smoke-test.sh
 
       - uses: actions/upload-artifact@v7
         with:
@@ -113,7 +147,7 @@ jobs:
   release:
     name: Add to release
     if: github.event_name == 'release'
-    needs: [appimage, windows-and-macos]
+    needs: [start-appimage, windows-and-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write

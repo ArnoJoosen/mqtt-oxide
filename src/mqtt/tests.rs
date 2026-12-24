@@ -6,6 +6,7 @@ use std::{
 };
 
 use super::*;
+use crate::random::{self, Random};
 
 fn broker(
     handler: impl FnOnce(TcpStream) -> Result<()> + Send + 'static,
@@ -257,5 +258,58 @@ fn tls_and_the_login_are_only_used_when_asked_for() -> Result<()> {
         Transport::Tls(_)
     ));
     assert!(options(&secure, &settings)?.credentials().is_some());
+    Ok(())
+}
+
+/// Whatever a broker sends, the app notices the end of the connection. After a crash in the
+/// background it would keep saying "connected".
+#[test]
+fn random_packets_do_not_stop_the_app_from_noticing_a_lost_connection() -> Result<()> {
+    for seed in random::seeds(100) {
+        let mut random = Random::new(seed);
+        let mut bytes = Vec::new();
+        for _ in 0..=random.below(5) {
+            let mut packet = random
+                .pick(&[
+                    // PUBLISH with QoS 0, 1 and 2, then PUBREL, SUBACK, CONNACK and PINGRESP.
+                    b"\x31\x0f\x00\x09home/temp21.5".as_slice(),
+                    b"\x32\x07\x00\x01a\x00\x0721",
+                    b"\x34\x07\x00\x01a\x00\x0821",
+                    b"\x62\x02\x00\x08",
+                    b"\x90\x04\x00\x01\x01\x80",
+                    b"\x20\x02\x00\x00",
+                    b"\xd0\x00",
+                ])
+                .to_vec();
+            if random.below(3) > 0 {
+                random.damage(&mut packet);
+            }
+            bytes.extend(packet);
+        }
+        let logged_in = random.below(4) > 0;
+        let (port, worker) = broker(move |mut stream| {
+            if logged_in {
+                acknowledge_connect(&mut stream)?;
+                acknowledge_subscriptions(&mut stream, [1, 1])?;
+            } else {
+                read_packet(&mut stream)?;
+            }
+            stream.write_all(&bytes)?;
+            // Closes our side only, so that the app reads everything first.
+            stream.shutdown(std::net::Shutdown::Write)?;
+            hold_open(&mut stream);
+            Ok(())
+        })?;
+        let session = session(port)?;
+        wait_until(|| {
+            matches!(
+                session.state(),
+                ConnectionState::Reconnecting(_) | ConnectionState::Failed(_)
+            )
+        })
+        .with_context(|| format!("seed {seed}"))?;
+        drop(session);
+        worker.join().expect("broker thread panicked").ok();
+    }
     Ok(())
 }
