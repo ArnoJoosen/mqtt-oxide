@@ -71,6 +71,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             imagemagick libxkbcommon-x11-0 mesa-vulkan-drivers mosquitto mosquitto-clients \
             xdotool xvfb
+      # Since 26.04, Ubuntu only lets Mosquitto read its own folders. The test keeps its files in /tmp.
+      - name: Let the broker read the files of the test
+        run: |
+          if [[ -f /etc/apparmor.d/mosquitto ]]; then
+            echo 'file /tmp/** r,' | sudo tee -a /etc/apparmor.d/local/mosquitto
+            sudo apparmor_parser --replace /etc/apparmor.d/mosquitto
+          fi
       - uses: actions/download-artifact@v8
         with:
           pattern: "*.AppImage"
