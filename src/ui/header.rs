@@ -1,29 +1,78 @@
-use gpui::{Context, div, prelude::*};
+use gpui::{
+    AnyElement, App, Context, Decorations, Div, MouseButton, Stateful, Window, div, prelude::*,
+    transparent_black,
+};
 
 use super::style::{self, StyleExt};
-use super::{Menu, MqttOxide, bar_layout::TabSplit, menus, scale::rem, tabs};
+use super::{
+    Menu, MqttOxide,
+    bar_layout::{self, TabSplit},
+    menus,
+    scale::rem,
+    tabs, window_buttons,
+};
 use crate::model::ConnectionState;
 use gpui_component::{
-    ActiveTheme, Sizable,
+    ActiveTheme, Sizable, TitleBar,
     button::{Button, ButtonVariants},
 };
 
+/// Whether the desktop leaves the title bar to the app, such as GNOME on Wayland. KDE,
+/// Windows and macOS draw their own.
+pub(super) fn draws_title_bar(window: &Window) -> bool {
+    matches!(window.window_decorations(), Decorations::Client { .. })
+}
+
+/// Wraps a control in the bar. The bar can be the title bar, so without this a drag that
+/// starts on the control would move the window and a double click would maximize it.
+pub(super) fn control(id: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+        .on_click(|_, _, cx| cx.stop_propagation())
+}
+
+/// The app's own title bar around `content`: it moves the window and holds the window buttons.
+fn title_bar(content: Div, window: &Window, cx: &App) -> TitleBar {
+    let [left, right] = window_buttons::render(window, cx);
+    TitleBar::new()
+        // Its own buttons are square and turn red.
+        .window_controls(false)
+        .h(rem(style::BAR_HEIGHT))
+        .pl_0()
+        // `TitleBar` never gets narrower than its content. Starting from zero width lets a
+        // full bar shrink instead of pushing the window buttons out of the window.
+        .children(left)
+        .child(content.w_0().min_w_0().flex_grow(1.0).h_full())
+        .children(right)
+}
+
+/// A see-through title bar for on top of the backdrop of a pop-up. The backdrop blocks the bar
+/// below it, and without this also moving, minimizing and closing the window.
+pub(super) fn popup_title_bar(window: &Window, cx: &App) -> Option<Div> {
+    draws_title_bar(window).then(|| {
+        div().absolute().top_0().left_0().right_0().child(
+            title_bar(div(), window, cx)
+                .bg(transparent_black())
+                .border_color(transparent_black()),
+        )
+    })
+}
+
 /// The single top bar: menu button, connection tabs, then the selected tab's status and
-/// connect button.
+/// connect button. Without a title bar from the desktop, it is also the title bar: it moves
+/// the window and holds the window buttons.
 pub(super) fn render(
     view: &MqttOxide,
     tab_split: &TabSplit,
+    window: &Window,
     cx: &mut Context<MqttOxide>,
-) -> impl IntoElement {
-    div()
-        .h(rem(style::BAR_HEIGHT))
-        .flex_shrink_0()
+) -> AnyElement {
+    let bar = div()
         .flex()
         .items_center()
         .gap_4()
         .px_2()
-        .bg(cx.theme().sidebar)
-        .divider_bottom(cx)
         .child(
             div()
                 .flex_1()
@@ -31,14 +80,28 @@ pub(super) fn render(
                 .flex()
                 .items_center()
                 .gap_2()
+                .pr(bar_layout::drag_space(window))
                 .child(menu_button(view, cx))
                 .child(tabs::render(view, tab_split, cx)),
         )
-        .children((!view.tabs.is_empty()).then(|| status_and_connect(view, cx)))
+        .children((!view.tabs.is_empty()).then(|| status_and_connect(view, cx)));
+
+    if draws_title_bar(window) {
+        title_bar(bar, window, cx)
+            .bg(cx.theme().sidebar)
+            .divider_bottom(cx)
+            .into_any_element()
+    } else {
+        bar.h(rem(style::BAR_HEIGHT))
+            .flex_shrink_0()
+            .bg(cx.theme().sidebar)
+            .divider_bottom(cx)
+            .into_any_element()
+    }
 }
 
 fn menu_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
-    div()
+    control("main-menu-control")
         .debug_selector(|| "main-menu".into())
         .relative()
         .flex_shrink_0()
@@ -53,7 +116,7 @@ fn menu_button(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElemen
                 .accessibility_label("Menu")
                 .tooltip("Menu")
                 .on_click(cx.listener(|this, event, window, cx| {
-                    this.toggle_menu(Menu::Settings, event, window, cx)
+                    this.toggle_menu(Menu::Settings, event, window, cx);
                 })),
         )
         .children(
@@ -93,11 +156,15 @@ fn status_and_connect(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 ),
         )
         .child(
-            Button::new("toggle-connection")
-                .small()
-                .when(!active, |button| button.primary())
-                .label(connect_label(state))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
+            control("toggle-connection-control")
+                .debug_selector(|| "toggle-connection".into())
+                .child(
+                    Button::new("toggle-connection")
+                        .small()
+                        .when(!active, ButtonVariants::primary)
+                        .label(connect_label(state))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_connection(cx))),
+                ),
         )
 }
 
@@ -115,15 +182,14 @@ pub(super) fn connect_label(state: &ConnectionState) -> &'static str {
 #[cfg(test)]
 pub(super) mod tests {
     use gpui::{
-        ClickEvent, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, point, px,
-        size,
+        ClickEvent, Context, Decorations, Modifiers, MouseButton, Pixels, TestAppContext,
+        VisualTestContext, Window, point, px, size,
     };
 
     use crate::{
         config::MAX_CONNECTIONS,
         model::{ConnectionProfile, ConnectionState, ProfileCollection, Settings},
-        state::Workspace,
-        ui::{Menu, MqttOxide, Tab, bar_layout, style},
+        ui::{Menu, MqttOxide, bar_layout, style, window_buttons},
     };
 
     /// A window with `open` tabs. Tabs are added directly, so nothing connects or is saved.
@@ -145,13 +211,10 @@ pub(super) mod tests {
             MqttOxide::new(profiles, Settings::default(), window, cx)
         });
         view.update(cx, |view, cx| {
-            for (index, id) in ids.into_iter().take(open).enumerate() {
-                view.tabs.push(Tab {
-                    workspace: Workspace::new(index as u64 + 1, Some(id)),
-                    poll_task: None,
-                    publish_form: None,
-                });
+            for id in ids.into_iter().take(open) {
+                view.tabs.open(id);
             }
+            view.tabs.select(0);
             cx.notify();
         });
         (view, cx)
@@ -203,6 +266,84 @@ pub(super) mod tests {
     }
 
     #[gpui::test]
+    fn window_buttons_only_show_without_a_desktop_title_bar(cx: &mut TestAppContext) {
+        let (_, cx) = window_with_tabs(MAX_CONNECTIONS, cx);
+        cx.run_until_parked();
+        assert!(!cx.update(|window, _| super::draws_title_bar(window)));
+        assert_eq!(
+            cx.update(|window, cx| window_buttons::width(window, cx)),
+            px(0.0)
+        );
+
+        let handle = cx.update(|window, _| window.window_handle());
+        cx.simulate_window_decorations_change(
+            handle,
+            Decorations::Client {
+                tiling: gpui::Tiling::default(),
+            },
+        );
+        for width in [1600.0, 1200.0, 900.0, 700.0, 600.0] {
+            cx.simulate_resize(size(px(width), px(600.0)));
+            cx.run_until_parked();
+            let buttons = cx.update(|window, cx| window_buttons::width(window, cx));
+            assert!(buttons > px(0.0));
+            let plus = cx.debug_bounds("new-tab").unwrap();
+            let status = cx.debug_bounds("status").unwrap();
+            // Even a full bar keeps room to move the window by.
+            assert!(
+                status.left() - plus.right() >= px(style::DRAG_SPACE),
+                "{width}"
+            );
+            // The status ends before the window buttons start.
+            assert!(status.right() <= px(width) - buttons, "{width}");
+            let first = cx.debug_bounds("window-minimize").unwrap();
+            let last = cx.debug_bounds("window-close").unwrap();
+            assert!(status.right() <= first.left(), "{width}");
+            assert!(last.right() <= px(width), "{width}");
+        }
+    }
+
+    #[gpui::test]
+    fn window_buttons_work_behind_the_connection_manager(cx: &mut TestAppContext) {
+        assert_only_window_buttons_work(cx, |view, _, _| view.manager_open = true);
+    }
+
+    #[gpui::test]
+    fn window_buttons_work_behind_the_profile_editor(cx: &mut TestAppContext) {
+        assert_only_window_buttons_work(cx, |view, window, cx| view.open_editor(None, window, cx));
+    }
+
+    /// With a pop-up open, the window can be closed while the rest of the bar stays blocked.
+    fn assert_only_window_buttons_work(
+        cx: &mut TestAppContext,
+        open_pop_up: fn(&mut MqttOxide, &mut Window, &mut Context<MqttOxide>),
+    ) {
+        let (view, cx) = window_with_tabs(1, cx);
+        let handle = cx.update(|window, _| window.window_handle());
+        cx.simulate_window_decorations_change(
+            handle,
+            Decorations::Client {
+                tiling: gpui::Tiling::default(),
+            },
+        );
+        view.update_in(cx, |view, window, cx| {
+            open_pop_up(view, window, cx);
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let menu = cx.debug_bounds("main-menu").unwrap();
+        cx.simulate_click(menu.center(), Modifiers::default());
+        cx.run_until_parked();
+        view.update(cx, |view, _| assert!(view.open_menu.is_none()));
+
+        let close = cx.debug_bounds("window-close").unwrap();
+        cx.simulate_click(close.center(), Modifiers::default());
+        cx.run_until_parked();
+        assert!(cx.cx.windows().is_empty());
+    }
+
+    #[gpui::test]
     fn the_tab_list_reaches_a_hidden_tab(cx: &mut TestAppContext) {
         let (view, cx) = window_with_tabs(MAX_CONNECTIONS, cx);
         cx.simulate_resize(size(px(600.0), px(600.0)));
@@ -217,7 +358,7 @@ pub(super) mod tests {
         cx.simulate_click(row, Modifiers::default());
         cx.run_until_parked();
         view.read_with(cx, |view, _| {
-            assert_eq!(view.active_tab, last);
+            assert_eq!(view.tabs.selected(), last);
             assert!(!(view.open_menu == Some(Menu::MoreTabs)));
         });
         assert!(cx.debug_bounds("tab-7").is_some());
@@ -267,11 +408,14 @@ pub(super) mod tests {
         let (view, cx) = window_with_tabs(1, cx);
         view.update(cx, |view, _| {
             view.menu_open_at_press = Some(true);
-            assert!(view.toggled(false, &ClickEvent::Keyboard(Default::default())));
+            assert!(view.toggled(
+                false,
+                &ClickEvent::Keyboard(gpui::KeyboardClickEvent::default())
+            ));
             assert!(view.menu_open_at_press.is_none());
             // With the mouse, the press already closed the menu, so it stays closed.
             view.menu_open_at_press = Some(true);
-            assert!(!view.toggled(false, &ClickEvent::Mouse(Default::default())));
+            assert!(!view.toggled(false, &ClickEvent::Mouse(gpui::MouseClickEvent::default())));
         });
     }
 
@@ -290,7 +434,7 @@ pub(super) mod tests {
     #[gpui::test]
     fn opening_a_menu_with_the_keyboard_closes_the_others(cx: &mut TestAppContext) {
         let (view, cx) = window_with_tabs(MAX_CONNECTIONS, cx);
-        let enter = ClickEvent::Keyboard(Default::default());
+        let enter = ClickEvent::Keyboard(gpui::KeyboardClickEvent::default());
         view.update_in(cx, |view, window, cx| {
             for menu in [Menu::MoreTabs, Menu::QuickOpen, Menu::Settings] {
                 view.toggle_menu(menu, &enter, window, cx);
@@ -335,10 +479,10 @@ pub(super) mod tests {
         view.update(cx, |view, cx| {
             let extra = view.profiles.profiles[MAX_CONNECTIONS].id;
             view.open_tab(extra, cx);
-            assert_eq!(view.tabs.len(), MAX_CONNECTIONS);
-            assert!(view.tab_limit_hit);
+            assert_eq!(view.tabs.iter().count(), MAX_CONNECTIONS);
+            assert!(view.tabs.limit_hit());
             view.close_tab(0, cx);
-            assert!(!view.tab_limit_hit);
+            assert!(!view.tabs.limit_hit());
         });
     }
 }

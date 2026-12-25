@@ -32,6 +32,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 .child(div().text_xs().text_color(cx.theme().green).child("JSON"))
                 .child(
                     Button::new("json-tree-mode")
+                        .debug_selector(|| "json-tree-mode".into())
                         .small()
                         .label("Tree")
                         .selected(!view.active().inspector.json.show_raw)
@@ -42,6 +43,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 )
                 .child(
                     Button::new("json-raw-mode")
+                        .debug_selector(|| "json-raw-mode".into())
                         .small()
                         .label("Raw")
                         .selected(view.active().inspector.json.show_raw)
@@ -57,6 +59,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 .gap_2()
                 .child(
                     Button::new("json-expand-all")
+                        .debug_selector(|| "json-expand-all".into())
                         .small()
                         .ghost()
                         .label("Expand all")
@@ -67,6 +70,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 )
                 .child(
                     Button::new("json-collapse-all")
+                        .debug_selector(|| "json-collapse-all".into())
                         .small()
                         .ghost()
                         .label("Collapse all")
@@ -85,6 +89,7 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
                 .and_then(|node| node.latest.as_ref())
                 .is_some_and(raw_copyable);
             Button::new("json-raw-copy")
+                .debug_selector(|| "json-raw-copy".into())
                 .disabled(!copyable)
                 .ghost()
                 .xsmall()
@@ -107,6 +112,10 @@ pub(super) fn toolbar(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Int
         }))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     uniform_list(
         format!(
@@ -117,13 +126,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         view.active().inspector.json.rows.len(),
         cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
             range
-                .map(|index| {
-                    let row = &this.active().inspector.json.rows[index];
+                .filter_map(|index| this.active().inspector.json.rows.get(index))
+                .map(|row| {
                     let path = row.path.clone();
                     let copy_path = row.path.clone();
                     let color = type_color(row.kind, cx.theme());
                     div()
                         .id(format!("json-node-{}", row.path))
+                        .debug_selector(|| format!("json:{}", row.path))
                         .group("json-row")
                         .h(rem(style::CONTROL_HEIGHT))
                         .w_full()
@@ -195,7 +205,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                             div()
                                 .flex_shrink_0()
                                 .invisible()
-                                .group_hover("json-row", |style| style.visible())
+                                .group_hover("json-row", Styled::visible)
                                 .child(
                                     Button::new(format!("copy-json-{}", row.path))
                                         .ghost()

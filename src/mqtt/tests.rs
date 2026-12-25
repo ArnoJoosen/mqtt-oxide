@@ -1,11 +1,20 @@
+//! A session against a broker that sends exactly the given bytes.
+
 use std::{
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-use super::*;
+use anyhow::{Context, Result, ensure};
+
+use super::Session;
+use crate::{
+    config,
+    model::{ConnectionProfile, ConnectionState, PublishRequest, PublishStatus},
+    random::{self, Random},
+};
 
 fn broker(
     handler: impl FnOnce(TcpStream) -> Result<()> + Send + 'static,
@@ -25,13 +34,15 @@ fn accept(listener: &TcpListener) -> Result<TcpStream> {
     let stream = loop {
         match listener.accept() {
             Ok((stream, _)) => break stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 ensure!(Instant::now() < deadline, "Client did not connect");
                 thread::sleep(Duration::from_millis(5));
             }
             Err(error) => return Err(error.into()),
         }
     };
+    // On Windows and macOS the connection inherits this from the listener.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
     stream.set_write_timeout(Some(Duration::from_secs(5)))?;
     Ok(stream)
@@ -115,9 +126,9 @@ fn session(port: u16) -> Result<Session> {
 }
 
 /// Keeps the fake broker's socket open until the client hangs up. Closing it straight after
-/// the SubAck can reset the connection before the client has read the reply.
+/// the `SubAck` can reset the connection before the client has read the reply.
 fn hold_open(stream: &mut TcpStream) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
     let mut buffer = [0; 64];
     while matches!(stream.read(&mut buffer), Ok(read) if read > 0) {}
 }
@@ -322,5 +333,75 @@ fn an_unconfirmed_message_is_dropped_with_its_connection() -> Result<()> {
     wait_until(|| session.publish_status() == PublishStatus::Confirmed)?;
     drop(session);
     worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
+fn an_oversized_message_stops_the_connection() -> Result<()> {
+    let (port, worker) = broker(|mut stream| {
+        acknowledge_connect(&mut stream)?;
+        acknowledge_subscriptions(&mut stream, [1, 1])?;
+        // A PUBLISH that says it is 2 MiB long.
+        stream.write_all(&[0x30, 0x80, 0x80, 0x80, 0x01])?;
+        hold_open(&mut stream);
+        Ok(())
+    })?;
+    let session = session(port)?;
+    // Trying again would get the same message again.
+    wait_until(|| matches!(session.state(), ConnectionState::Failed(_)))?;
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+/// Whatever a broker sends, the app notices the end of the connection. After a crash in the
+/// background it would keep saying "connected".
+#[test]
+fn random_packets_do_not_stop_the_app_from_noticing_a_lost_connection() -> Result<()> {
+    for seed in random::seeds(100) {
+        let mut random = Random::new(seed);
+        let mut bytes = Vec::new();
+        for _ in 0..=random.below(5) {
+            let mut packet = random
+                .pick(&[
+                    // PUBLISH with QoS 0, 1 and 2, then PUBREL, SUBACK, CONNACK and PINGRESP.
+                    b"\x31\x0f\x00\x09home/temp21.5".as_slice(),
+                    b"\x32\x07\x00\x01a\x00\x0721",
+                    b"\x34\x07\x00\x01a\x00\x0821",
+                    b"\x62\x02\x00\x08",
+                    b"\x90\x04\x00\x01\x01\x80",
+                    b"\x20\x02\x00\x00",
+                    b"\xd0\x00",
+                ])
+                .to_vec();
+            if random.below(3) > 0 {
+                random.damage(&mut packet);
+            }
+            bytes.extend(packet);
+        }
+        let logged_in = random.below(4) > 0;
+        let (port, worker) = broker(move |mut stream| {
+            if logged_in {
+                acknowledge_connect(&mut stream)?;
+                acknowledge_subscriptions(&mut stream, [1, 1])?;
+            } else {
+                read_packet(&mut stream)?;
+            }
+            stream.write_all(&bytes)?;
+            // Closes our side only, so that the app reads everything first.
+            stream.shutdown(std::net::Shutdown::Write)?;
+            hold_open(&mut stream);
+            Ok(())
+        })?;
+        let session = session(port)?;
+        wait_until(|| {
+            matches!(
+                session.state(),
+                ConnectionState::Reconnecting(_) | ConnectionState::Failed(_)
+            )
+        })
+        .with_context(|| format!("seed {seed}"))?;
+        drop(session);
+        worker.join().expect("broker thread panicked").ok();
+    }
     Ok(())
 }

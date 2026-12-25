@@ -4,7 +4,7 @@
 //!
 //! All sizes are logical pixels that go through [`rem`], so they follow the OS display scale.
 
-use gpui::{App, Styled};
+use gpui::{App, Corners, Pixels, Styled};
 use gpui_component::ActiveTheme;
 
 use super::scale::rem;
@@ -19,6 +19,15 @@ pub(super) const TEXT_DISPLAY: f32 = 22.0;
 // Component sizes.
 /// Height of the top bar.
 pub(super) const BAR_HEIGHT: f32 = 40.0;
+/// Free space kept beside the tabs to move the window by, when the top bar is the title bar.
+pub(super) const DRAG_SPACE: f32 = 80.0;
+/// Diameter of the round minimize, maximize and close buttons.
+pub(super) const WINDOW_BUTTON: f32 = 24.0;
+/// Space between and around those buttons.
+pub(super) const WINDOW_BUTTON_GAP: f32 = 8.0;
+/// Corner radius of a window without a desktop title bar, unless the theme file has its own
+/// `window.radius`.
+pub(super) const WINDOW_RADIUS: usize = 10;
 /// Height of tabs, timeline strip and other single-line controls.
 pub(super) const CONTROL_HEIGHT: f32 = 28.0;
 /// Height of a row in the topic tree.
@@ -92,11 +101,15 @@ pub(super) const ARRIVAL_BAR_INSET: f32 = 3.0;
 /// Strength of the background tint of error and warning banners.
 pub(super) const BANNER_TINT: f32 = 0.15;
 
+/// Colour behind a pop-up: black, see-through (red, green, blue, opacity).
+pub(super) const BACKDROP: u32 = 0x0000_00a0;
 // Dialogs and pages.
 /// Width of a dialog or page in a small window, as a share of the window width.
 pub(super) const DIALOG_WIDTH_RATIO: f32 = 0.9;
 pub(super) const DIALOG_MAX_HEIGHT_RATIO: f32 = 0.85;
 pub(super) const WELCOME_MAX_WIDTH: f32 = 360.0;
+/// Logo on the start page.
+pub(super) const WELCOME_LOGO: f32 = 48.0;
 pub(super) const WELCOME_LIST_MAX_HEIGHT: f32 = 320.0;
 /// Width of the label column in the profile editor.
 pub(super) const EDITOR_LABEL_WIDTH: f32 = 112.0;
@@ -140,6 +153,14 @@ pub(super) trait StyleExt: Styled + Sized {
     /// Shadow of anything that floats above the page: menus and dialogs.
     fn floating_shadow(self) -> Self {
         self.shadow_lg()
+    }
+
+    /// Follows the corners of the window, which are only round if the app draws its frame.
+    fn rounded_window(self, corners: Corners<Pixels>) -> Self {
+        self.rounded_tl(corners.top_left)
+            .rounded_tr(corners.top_right)
+            .rounded_bl(corners.bottom_left)
+            .rounded_br(corners.bottom_right)
     }
 
     fn text_caption(self) -> Self {

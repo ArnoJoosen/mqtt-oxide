@@ -58,9 +58,9 @@ pub enum PublishStatus {
     #[default]
     Idle,
     Sending,
-    /// Written to the connection. QoS 0 has no confirmation.
+    /// Written to the connection. `QoS` 0 has no confirmation.
     Sent,
-    /// Acknowledged by the broker (QoS 1 and 2).
+    /// Acknowledged by the broker (`QoS` 1 and 2).
     Confirmed,
     Failed(String),
 }

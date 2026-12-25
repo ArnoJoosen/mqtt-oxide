@@ -1,4 +1,4 @@
-use gpui::{Context, div, prelude::*, relative};
+use gpui::{Context, div, prelude::*, relative, svg};
 use gpui_component::{
     ActiveTheme, IconName, Sizable,
     button::{Button, ButtonVariants},
@@ -9,7 +9,14 @@ use gpui_component::{
 use super::style::{self, StyleExt};
 use super::{MqttOxide, avatar, scale::rem};
 
+/// The lines of the app icon, drawn in the text colour of the theme.
+const LOGO: &[u8] = include_bytes!("logo.svg");
+
 /// Shown when no connection tab is open: the saved connections and a button to add one.
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let profiles = view.visible_profiles(cx, view.filter_visible());
     div()
@@ -28,6 +35,14 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .flex()
                 .flex_col()
                 .gap_3()
+                .child(
+                    div().flex().justify_center().child(
+                        svg()
+                            .data(LOGO)
+                            .size(rem(style::WELCOME_LOGO))
+                            .text_color(cx.theme().foreground),
+                    ),
+                )
                 .child(div().text_title().text_center().child("Open a connection"))
                 .child(
                     div()
@@ -60,6 +75,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 let id = profile.id;
                                 div()
                                     .id(format!("welcome-profile-{id}"))
+                                    .debug_selector(|| format!("open:{}", profile.name))
                                     .px_2()
                                     .py_1()
                                     .rounded_control()
@@ -101,6 +117,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .child(
                     div().flex().justify_center().child(
                         Button::new("welcome-new-connection")
+                            .debug_selector(|| "new-connection".into())
                             .small()
                             .primary()
                             .icon(IconName::Plus)

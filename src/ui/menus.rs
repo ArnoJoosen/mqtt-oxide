@@ -1,11 +1,44 @@
 //! Dropdown menus: the settings menu (connections and theme) and the connection picker.
 
-use gpui::{Context, Div, ElementId, Stateful, div, prelude::*};
+use gpui::{ClickEvent, Context, Div, ElementId, Stateful, Window, div, prelude::*};
 use gpui_component::{ActiveTheme, Icon, IconName, Sizable, input::Input};
 
 use super::style::{self, StyleExt};
-use super::{MqttOxide, SettingsSection, avatar, scale::rem, tabs};
+use super::{Menu, MqttOxide, SettingsSection, avatar, scale::rem, tabs};
 use crate::{config::QUICK_LIST_LENGTH, model::Appearance};
+
+impl MqttOxide {
+    /// The new state of a menu after its button was clicked. See `menu_open_at_press`.
+    pub(super) fn toggled(&mut self, open: bool, event: &ClickEvent) -> bool {
+        // A keyboard click has no press; anything stored is from a press that was abandoned.
+        let at_press = self.menu_open_at_press.take();
+        !at_press.filter(|_| !event.is_keyboard()).unwrap_or(open)
+    }
+
+    /// Opens or closes a menu when its button is clicked. Opening one closes the others.
+    pub(super) fn toggle_menu(
+        &mut self,
+        menu: Menu,
+        event: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let open = self.toggled(self.open_menu == Some(menu), event);
+        self.close_menus();
+        if open {
+            self.open_menu = Some(menu);
+            if menu == Menu::QuickOpen {
+                self.clear_filter(window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn close_menus(&mut self) {
+        self.open_menu = None;
+        self.settings_section = None;
+    }
+}
 
 /// Shared look of the small dropdown panels.
 fn menu_panel(id: &'static str, width: f32, cx: &Context<MqttOxide>) -> Stateful<Div> {
@@ -34,6 +67,7 @@ fn menu_row(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -56,6 +90,7 @@ fn menu_row(
 fn action_row(id: &'static str, label: &'static str, cx: &Context<MqttOxide>) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -73,6 +108,7 @@ fn section_row(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .debug_selector(|| format!("menu:{label}"))
         .px_2()
         .py_0p5()
         .rounded_control()
@@ -130,6 +166,7 @@ pub(super) fn settings_menu(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> im
                 .child(
                     div()
                         .id("settings-connections")
+                        .debug_selector(|| "menu:Connections".into())
                         .px_2()
                         .py_0p5()
                         .rounded_control()
@@ -193,40 +230,44 @@ pub(super) fn tab_list_panel(
 ) -> impl IntoElement + use<> {
     menu_panel("tab-list-menu", style::QUICK_MENU_WIDTH, cx)
         .child(menu_heading("More tabs", cx))
-        .children(hidden.iter().map(|&index| {
-            let tab = &view.tabs[index];
-            div()
-                .id(("tab-row", tab.workspace.id))
-                .debug_selector(move || format!("tab-row-{index}"))
-                .px_2()
-                .py_1()
-                .rounded_control()
-                .cursor_pointer()
-                .hover(|style| style.bg(cx.theme().accent))
-                .flex()
-                .items_center()
-                .gap_2()
-                .children(
-                    tab.workspace
-                        .profile_id
-                        .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
-                )
-                .child(
+        .children(
+            hidden
+                .iter()
+                .filter_map(|&index| Some((index, view.tabs.get(index)?)))
+                .map(|(index, tab)| {
                     div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .child(view.tab_name(tab)),
-                )
-                .child(
-                    div()
-                        .size(rem(style::STATUS_DOT))
-                        .flex_shrink_0()
-                        .rounded_full()
-                        .bg(tabs::status_color(tab.workspace.connection.state(), cx)),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| this.select_tab(index, cx)))
-        }))
+                        .id(("tab-row", tab.workspace.id))
+                        .debug_selector(move || format!("tab-row-{index}"))
+                        .px_2()
+                        .py_1()
+                        .rounded_control()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(cx.theme().accent))
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .children(
+                            tab.workspace
+                                .profile_id
+                                .map(|id| avatar::avatar(id, style::AVATAR_SMALL, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .child(view.tab_name(tab)),
+                        )
+                        .child(
+                            div()
+                                .size(rem(style::STATUS_DOT))
+                                .flex_shrink_0()
+                                .rounded_full()
+                                .bg(tabs::status_color(tab.workspace.connection.state(), cx)),
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.select_tab(index, cx)))
+                }),
+        )
 }
 
 /// Quick picker from the "+" button: the last few connections used that are not open yet, and
@@ -240,7 +281,7 @@ pub(super) fn quick_open_panel(
     let searching = !view.profile_filter.read(cx).value().trim().is_empty();
     if !searching {
         // Open connections are reached through their tabs.
-        profiles.retain(|profile| !view.is_open(profile.id));
+        profiles.retain(|profile| !view.tabs.has(profile.id));
     }
     let hidden = profiles.len().saturating_sub(QUICK_LIST_LENGTH);
     profiles.truncate(QUICK_LIST_LENGTH);
@@ -248,6 +289,7 @@ pub(super) fn quick_open_panel(
     menu_panel("quick-open", style::QUICK_MENU_WIDTH, cx)
         .child(
             div()
+                .debug_selector(|| "quick-search".into())
                 .p_1()
                 .child(Input::new(&view.profile_filter).small().cleanable(true)),
         )
@@ -272,9 +314,10 @@ pub(super) fn quick_open_panel(
         }))
         .children(profiles.into_iter().map(|profile| {
             let id = profile.id;
-            let open = view.is_open(id);
+            let open = view.tabs.has(id);
             div()
                 .id(format!("quick-{id}"))
+                .debug_selector(|| format!("quick-open:{}", profile.name))
                 .px_2()
                 .py_0p5()
                 .rounded_control()

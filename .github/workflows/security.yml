@@ -1,0 +1,28 @@
+name: Security
+
+on:
+  # Every Monday: new problems are also found while our own code does not change.
+  schedule:
+    - cron: "0 6 * * 1"
+  pull_request:
+    paths:
+      - Cargo.lock
+      - deny.toml
+      - .github/workflows/security.yml
+  # release.yml also runs this for a pull request to main.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  libraries:
+    name: Known problems in libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories

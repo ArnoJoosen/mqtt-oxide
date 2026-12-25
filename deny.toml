@@ -1,0 +1,12 @@
+# Settings of cargo-deny, which looks for known security problems in the libraries.
+# A line in `ignore` needs a reason why the problem does not affect this app.
+[advisories]
+ignore = [
+  # rumqttc only uses this old rustls-webpki for the name of an error. rustls checks the
+  # certificates, with a newer version that has the fixes. Remove these after a rumqttc update.
+  { id = "RUSTSEC-2026-0049", reason = "not used to check certificates" },
+  { id = "RUSTSEC-2026-0098", reason = "not used to check certificates" },
+  { id = "RUSTSEC-2026-0099", reason = "not used to check certificates" },
+  { id = "RUSTSEC-2026-0104", reason = "not used to check certificates" },
+  { id = "RUSTSEC-2026-0382", reason = "not used to check certificates" },
+]

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=MQTT Oxide
+Comment=Explore MQTT topics and inspect messages
+Exec=mqttoxide
+Icon=mqttoxide
+Terminal=false
+Categories=Development;
+Keywords=MQTT;IoT;broker;
+StartupWMClass=mqtt_oxide
