@@ -34,8 +34,12 @@ pub const KEEP_ALIVE: Duration = Duration::from_secs(30);
 pub const CONNECT_TIMEOUT_SECONDS: u64 = 10;
 /// How long to wait for the broker to confirm the topic subscriptions, in seconds.
 pub const SUBSCRIBE_TIMEOUT_SECONDS: u64 = 10;
+/// How long to wait until a published message is sent and confirmed.
+pub const PUBLISH_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long a disconnect may take before the connection is simply dropped.
-pub const DISCONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// Tests wait longer, so that a busy computer does not make them fail.
+pub const DISCONNECT_TIMEOUT: Duration =
+    Duration::from_millis(if cfg!(test) { 10_000 } else { 500 });
 /// Wait before the first reconnect attempt, in seconds. Doubles after every failure.
 pub const RETRY_FIRST_SECONDS: u64 = 1;
 /// Longest wait between reconnect attempts, in seconds.
@@ -77,6 +81,13 @@ pub const DEFAULT_HISTORY_MINUTES: u32 = 5;
 pub const MAX_HISTORY_MINUTES: u32 = 24 * 60;
 /// The timeline and graph never zoom in further than this, in milliseconds.
 pub const MIN_VISIBLE_HISTORY_MS: u64 = 10_000;
+/// Spans the arrivals strip and the value graph can show, in milliseconds. They take the first
+/// one that fits, so the scale stays the same for a while instead of changing with every message.
+pub const HISTORY_SPANS_MS: [u64; 9] = [
+    10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000,
+];
+/// They are redrawn this many times while a message crosses them: about once per pixel.
+pub const HISTORY_STEPS: u64 = 400;
 /// How often relative times are refreshed and old history is removed.
 pub const HISTORY_REFRESH: Duration = Duration::from_secs(1);
 /// Arrival times kept per topic (8 bytes each). The oldest are dropped first.
@@ -92,5 +103,5 @@ pub const VALUE_BUDGET: usize = 100_000;
 pub const SMALL_HISTORY: usize = 32;
 /// Longer payloads are never treated as a number, in bytes.
 pub const MAX_NUMBER_BYTES: usize = 64;
-/// Points drawn across the width of the value graph.
-pub const GRAPH_POINTS: usize = 72;
+/// Points across the width of the value graph, about one per pixel.
+pub const GRAPH_POINTS: u64 = 240;

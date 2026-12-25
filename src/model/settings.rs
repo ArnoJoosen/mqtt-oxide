@@ -27,6 +27,8 @@ pub struct Settings {
     pub recent_profiles: Vec<Uuid>,
     /// Whether the activity side panel (message arrival timeline) is open.
     pub show_activity: bool,
+    /// Whether the publish form under the message inspector is open.
+    pub show_publish: bool,
     /// How many minutes of message arrival times to keep (`None` = the default).
     pub activity_window_minutes: Option<u32>,
     /// Whether numeric payloads are recorded and drawn as a graph (off by default; it costs
@@ -81,5 +83,34 @@ mod tests {
     fn old_settings_without_recent_list_still_load() {
         let settings: Settings = serde_json::from_str(r#"{"appearance":"dark"}"#).unwrap();
         assert!(settings.recent_profiles.is_empty());
+        assert!(!settings.show_publish);
+    }
+
+    #[test]
+    fn history_length_from_the_file_stays_within_limits() {
+        for (minutes, expected) in [
+            (None, DEFAULT_HISTORY_MINUTES),
+            (Some(0), 1),
+            (Some(15), 15),
+            (Some(u32::MAX), MAX_HISTORY_MINUTES),
+        ] {
+            let settings = Settings {
+                activity_window_minutes: minutes,
+                ..Settings::default()
+            };
+            assert_eq!(settings.activity_window_ms(), u64::from(expected) * 60_000);
+        }
+    }
+
+    #[test]
+    fn the_list_of_recent_connections_does_not_grow_forever() {
+        let mut settings = Settings::default();
+        let first = Uuid::new_v4();
+        settings.mark_recent(first);
+        for _ in 0..MAX_RECENT {
+            settings.mark_recent(Uuid::new_v4());
+        }
+        assert_eq!(settings.recent_profiles.len(), MAX_RECENT);
+        assert_eq!(settings.recent_rank(first), None);
     }
 }

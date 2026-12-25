@@ -2,12 +2,13 @@
 
 A fast desktop MQTT client for exploring topics and inspecting messages. Built with Rust and [GPUI](https://www.gpui.rs).
 
-> Early development. Publishing messages is not available yet.
+> Early development.
 
 ## Features
 
 - **Topic tree** that fills in live as messages arrive
 - **Message inspector** with collapsible JSON, raw text and hex views
+- **Publishing** to any topic, with QoS and retain, and whether the broker confirmed it
 - **Several brokers at once**, each in its own tab
 - **Activity timeline** and a graph for numeric values
 - **Light and dark themes** that follow your system, or your own
@@ -23,7 +24,9 @@ chmod +x MqttOxide-*.AppImage
 
 It needs a Vulkan driver. Tested on Ubuntu 24.04 and Fedora 45.
 
-**Windows and macOS:** there are no downloads yet, so build it from source.
+**Windows:** download the `.exe` from [Releases](https://github.com/ArnoJoosen/mqtt-oxide/releases) and start it. Windows may warn about an unknown app: choose **More info**, then **Run anyway**.
+
+**macOS:** download the `.dmg` from [Releases](https://github.com/ArnoJoosen/mqtt-oxide/releases) and drag the app to Applications. The first time, macOS blocks it: open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
 ## Build from source
 
@@ -70,4 +73,4 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MQTT Oxide is licensed under [MIT](LICENSE).
+MQTT Oxide is licensed under [MIT](LICENSE). The licenses of all libraries are in the app, under **Licenses** in the menu, and in [LICENSES.txt](packaging/licenses/LICENSES.txt).

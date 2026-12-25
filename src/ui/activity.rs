@@ -35,6 +35,10 @@ fn interval_label(ms: u64) -> String {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(
     view: &MqttOxide,
     width: gpui::Pixels,
@@ -48,7 +52,7 @@ pub(super) fn render(
     let now = workspace.history_time();
     let muted = cx.theme().muted_foreground;
     let window_ms = view.settings.activity_window_ms();
-    let window_minutes = (window_ms / 60_000) as u32;
+    let window_minutes = window_ms / 60_000;
 
     let row = |label: &'static str, value: String| {
         div()
@@ -103,15 +107,16 @@ pub(super) fn render(
                         .child(div().flex().gap_1().children(HISTORY_CHOICES_MINUTES.map(
                             |minutes| {
                                 Button::new(("activity-window", minutes))
+                                    .debug_selector(|| format!("history:{minutes}"))
                                     .xsmall()
                                     .label(if minutes >= 60 {
                                         format!("{}h", minutes / 60)
                                     } else {
                                         format!("{minutes}m")
                                     })
-                                    .selected(minutes == window_minutes)
+                                    .selected(u64::from(minutes) == window_minutes)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.set_activity_window(minutes, cx)
+                                        this.set_activity_window(minutes, cx);
                                     }))
                             },
                         ))),
@@ -151,6 +156,7 @@ pub(super) fn render(
                     }
                     _ => Some(
                         div()
+                            .debug_selector(|| "activity-empty".into())
                             .text_sm()
                             .text_color(muted)
                             .child("Select a topic with messages to see when they arrive.")
@@ -177,9 +183,7 @@ fn plot_section(
         return div().into_any_element();
     }
     let body = node.filter(|_| enabled).map(|node| {
-        if !node.values.is_empty() {
-            value_plot::render(&node.values, now, window_ms, cx).into_any_element()
-        } else {
+        if node.values.is_empty() {
             div()
                 .text_xs()
                 .text_color(muted)
@@ -188,6 +192,8 @@ fn plot_section(
                      plotting is switched on.",
                 )
                 .into_any_element()
+        } else {
+            value_plot::render(&node.values, now, window_ms, cx).into_any_element()
         }
     });
     div()
@@ -199,6 +205,7 @@ fn plot_section(
         .child(
             div()
                 .id("plot-values")
+                .debug_selector(|| "value-graph".into())
                 .flex()
                 .items_center()
                 .gap_1()

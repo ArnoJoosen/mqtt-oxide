@@ -1,0 +1,72 @@
+# On Linux. Windows and macOS are in tests-windows-macos.yml.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    # Not main: it only gets code that was already tested on develop.
+    branches: [develop]
+    paths-ignore: ["**.md"]
+  # release.yml runs these tests first.
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push stops the tests of the previous one. Not `github.workflow`: that is the name of
+# release.yml when it runs these tests, and then the two would stop each other.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Much more random input before a new version, see src/random.rs.
+  RANDOM_ROUNDS: ${{ github.base_ref == 'main' && 20 || 1 }}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  # The rules for `develop` and `main` on GitHub require a check with this name.
+  unit-tests:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install Git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates git
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: packaging/linux/install-build-deps.sh
+      - uses: Swatinem/rust-cache@v2
+      # Unit and end-to-end tests are in one program, so it is built once and run twice.
+      - name: Build the tests
+        run: cargo test --locked --no-run
+      - name: Run unit tests
+        run: cargo test --locked -- --skip ui::e2e
+      # Also the speed and memory tests. Also when a unit test failed, to see everything.
+      - name: Run end-to-end tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked ui::e2e

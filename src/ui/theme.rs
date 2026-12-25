@@ -25,6 +25,10 @@ pub fn init(settings: &Settings, system: WindowAppearance, cx: &mut App) {
     apply(settings, system, cx);
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "a broken theme file must not stop the app, and there is no log file"
+)]
 fn register_themes(cx: &mut App) {
     let registry = ThemeRegistry::global_mut(cx);
     if let Err(error) = registry.load_themes_from_str(BUNDLED_THEMES) {
@@ -133,5 +137,38 @@ mod tests {
         assert!(!resolve_mode(Appearance::System, WindowAppearance::Light).is_dark());
         assert!(resolve_mode(Appearance::Dark, WindowAppearance::Light).is_dark());
         assert!(!resolve_mode(Appearance::Light, WindowAppearance::Dark).is_dark());
+    }
+
+    #[gpui::test]
+    fn an_unknown_theme_or_one_for_the_other_mode_falls_back(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            init(&Settings::default(), WindowAppearance::Light, cx);
+            let registry = ThemeRegistry::global(cx);
+            let standard = registry.default_light_theme().name.clone();
+            let dark = available(ThemeMode::Dark, cx).pop().unwrap();
+            for name in [None, Some("No such theme"), Some(dark.as_str())] {
+                assert_eq!(pick(registry, name, ThemeMode::Light).name, standard);
+            }
+            let light = available(ThemeMode::Light, cx).pop().unwrap();
+            assert_eq!(pick(registry, Some(&light), ThemeMode::Light).name, light);
+        });
+    }
+
+    #[gpui::test]
+    fn theme_files_of_the_user_are_added_and_broken_ones_skipped(cx: &mut gpui::TestAppContext) {
+        let mut set: serde_json::Value = serde_json::from_str(BUNDLED_THEMES).unwrap();
+        let mut theme = set["themes"][0].take();
+        theme["name"] = "Mine".into();
+        theme["mode"] = "dark".into();
+        set["themes"] = vec![theme].into();
+        let directory = storage::themes_dir().unwrap();
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("broken.json"), "{").unwrap();
+        std::fs::write(directory.join("mine.json"), set.to_string()).unwrap();
+        std::fs::write(directory.join("notes.txt"), "not a theme").unwrap();
+        cx.update(|cx| {
+            init(&Settings::default(), WindowAppearance::Dark, cx);
+            assert!(available(ThemeMode::Dark, cx).contains(&"Mine".to_owned()));
+        });
     }
 }

@@ -7,6 +7,10 @@ use gpui_component::{
     button::{Button, ButtonVariants},
 };
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(
     width: Pixels,
     view: &MqttOxide,
@@ -70,9 +74,12 @@ pub(super) fn render(
                     view.active().explorer.topics.rows.len(),
                     cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         range
-                            .map(|index| {
-                                let row = this.active().explorer.topics.rows[index];
-                                let node = &this.active().explorer.topics.nodes[row.node];
+                            .filter_map(|index| {
+                                let topics = &this.active().explorer.topics;
+                                let row = *topics.rows.get(index)?;
+                                Some((row, topics.nodes.get(row.node)?))
+                            })
+                            .map(|(row, node)| {
                                 let has_children = !node.children.is_empty();
                                 let selected = this.active().explorer.selected == Some(row.node);
                                 let label = if node.label.is_empty() {
@@ -81,8 +88,13 @@ pub(super) fn render(
                                     node.label.clone()
                                 };
                                 let count = node.messages;
+                                let selector = |part: &str| {
+                                    let path = this.active().explorer.topics.topic_path(row.node);
+                                    format!("{part}:{}", path.unwrap_or_default())
+                                };
                                 div()
                                     .id(row.node)
+                                    .debug_selector(|| selector("topic"))
                                     .group("topic-row")
                                     .relative()
                                     .h(rem(style::TREE_ROW_HEIGHT))
@@ -111,6 +123,7 @@ pub(super) fn render(
                                             .child(
                                                 div()
                                                     .id(("toggle-topic", row.node))
+                                                    .debug_selector(|| selector("topic-arrow"))
                                                     .w(rem(style::TREE_ARROW_WIDTH))
                                                     .flex_shrink_0()
                                                     .child(if !has_children {
@@ -159,9 +172,34 @@ pub(super) fn render(
                                             .right_1()
                                             .bg(cx.theme().muted)
                                             .invisible()
-                                            .group_hover("topic-row", |style| style.visible())
+                                            .group_hover("topic-row", Styled::visible)
+                                            .flex()
+                                            .items_center()
+                                            .child(
+                                                Button::new(("publish-topic", row.node))
+                                                    .debug_selector(|| selector("topic-publish"))
+                                                    .ghost()
+                                                    .xsmall()
+                                                    .icon(gpui_kit_assets::IconName::Send)
+                                                    .accessibility_label("Publish to this topic")
+                                                    .tooltip("Publish to this topic")
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            cx.stop_propagation();
+                                                            if let Some(path) = this
+                                                                .active()
+                                                                .explorer
+                                                                .topics
+                                                                .topic_path(row.node)
+                                                            {
+                                                                this.publish_to(&path, window, cx);
+                                                            }
+                                                        },
+                                                    )),
+                                            )
                                             .child(
                                                 Button::new(("copy-topic", row.node))
+                                                    .debug_selector(|| selector("topic-copy"))
                                                     .ghost()
                                                     .xsmall()
                                                     .icon(IconName::Copy)

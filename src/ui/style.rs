@@ -55,6 +55,12 @@ pub(super) const TREE_MAX_RATIO_WITH_ACTIVITY: f32 = 0.3;
 pub(super) const ACTIVITY_DEFAULT_RATIO: f32 = 0.25;
 pub(super) const ACTIVITY_MIN_RATIO: f32 = 0.15;
 pub(super) const ACTIVITY_MAX_RATIO: f32 = 0.5;
+/// Height of the publish form, as a share of the message inspector's height.
+pub(super) const PUBLISH_DEFAULT_RATIO: f32 = 0.45;
+pub(super) const PUBLISH_MIN_RATIO: f32 = 0.25;
+pub(super) const PUBLISH_MAX_RATIO: f32 = 0.8;
+/// The form scrolls rather than making the message box lower than this.
+pub(super) const PUBLISH_MESSAGE_MIN_HEIGHT: f32 = 56.0;
 /// Topic tree and activity panel together; the message inspector gets the rest.
 pub(super) const SIDE_PANELS_MAX_RATIO: f32 = 0.7;
 
@@ -95,6 +101,8 @@ pub(super) const ARRIVAL_BAR_INSET: f32 = 3.0;
 /// Strength of the background tint of error and warning banners.
 pub(super) const BANNER_TINT: f32 = 0.15;
 
+/// Colour behind a pop-up: black, see-through (red, green, blue, opacity).
+pub(super) const BACKDROP: u32 = 0x0000_00a0;
 // Dialogs and pages.
 /// Width of a dialog or page in a small window, as a share of the window width.
 pub(super) const DIALOG_WIDTH_RATIO: f32 = 0.9;
@@ -106,6 +114,9 @@ pub(super) const WELCOME_LIST_MAX_HEIGHT: f32 = 320.0;
 /// Width of the label column in the profile editor.
 pub(super) const EDITOR_LABEL_WIDTH: f32 = 112.0;
 pub(super) const MANAGER_MAX_WIDTH: f32 = 460.0;
+/// Fits the longest lines of the license texts.
+pub(super) const LICENSES_MAX_WIDTH: f32 = 850.0;
+pub(super) const LICENSES_ROW_HEIGHT: f32 = 16.0;
 pub(super) const EDITOR_WIDTH: f32 = 680.0;
 /// Below this window width the profile editor stacks its fields.
 pub(super) const EDITOR_COMPACT_BELOW: f32 = 420.0;

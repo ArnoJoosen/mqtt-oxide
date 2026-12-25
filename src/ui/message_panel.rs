@@ -4,12 +4,19 @@ use super::style::{self, StyleExt};
 use super::{MqttOxide, json_view, scale::rem, value_style::type_color};
 use crate::payload::{self, is_scalar, scalar_value, text_preview};
 use gpui_component::{
-    ActiveTheme, Disableable, IconName, Sizable,
+    ActiveTheme, Disableable, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants},
     scroll::ScrollableElement,
 };
 
-pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement + Styled {
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
+pub(super) fn render(
+    view: &MqttOxide,
+    cx: &mut Context<MqttOxide>,
+) -> impl IntoElement + Styled + use<> {
     let selected = view
         .active()
         .explorer
@@ -21,8 +28,9 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
         .inspector
         .json
         .kind()
-        .is_some_and(|kind| kind.is_container());
+        .is_some_and(super::super::json::JsonKind::is_container);
     let show_activity = view.settings.show_activity;
+    let show_publish = view.settings.show_publish;
     let structured = container && !view.active().inspector.json.show_raw;
     let scalar_color = message
         .filter(|message| is_scalar(message, &view.active().inspector.json))
@@ -39,8 +47,8 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
 
     div()
         .flex_1()
-        .min_w_0()
-        .h_full()
+        .min_h_0()
+        .w_full()
         .flex()
         .flex_col()
         .overflow_hidden()
@@ -58,14 +66,40 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(div().text_title().child("Message inspector"))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
+                                .text_title()
+                                .child("Message inspector"),
+                        )
+                        .child(
+                            // The buttons stay reachable in a narrow inspector.
+                            div()
+                                .flex_shrink_0()
                                 .flex()
                                 .items_center()
                                 .gap_1()
                                 .child(
+                                    Button::new("toggle-publish")
+                                        .debug_selector(|| "toggle-publish".into())
+                                        .ghost()
+                                        .xsmall()
+                                        .icon(gpui_kit_assets::IconName::Send)
+                                        .selected(show_publish)
+                                        .accessibility_label("Publish a message")
+                                        .tooltip(if show_publish {
+                                            "Hide publish form"
+                                        } else {
+                                            "Publish a message"
+                                        })
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.toggle_publish(cx)),
+                                        ),
+                                )
+                                .child(
                                     Button::new("toggle-activity")
+                                        .debug_selector(|| "toggle-activity".into())
                                         .ghost()
                                         .xsmall()
                                         .icon(if show_activity {
@@ -96,6 +130,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                         "Copy hex"
                                     };
                                     Button::new("copy-payload")
+                                        .debug_selector(|| "copy-payload".into())
                                         .ghost()
                                         .xsmall()
                                         .icon(IconName::Copy)
@@ -129,11 +164,10 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(
-                            message
-                                .map(|message| message.topic.clone())
-                                .unwrap_or_else(|| "No topic selected".into()),
-                        ),
+                        .child(message.map_or_else(
+                            || "No topic selected".into(),
+                            |message| message.topic.clone(),
+                        )),
                 )
                 .children(message.map(|message| {
                     div()
@@ -175,6 +209,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 )
                 .children(is_scalar(message, &view.active().inspector.json).then(|| {
                     Button::new("copy-scalar-value")
+                        .debug_selector(|| "copy-value".into())
                         .ghost()
                         .xsmall()
                         .icon(IconName::Copy)

@@ -14,10 +14,47 @@ use crate::model::{ProfileCollection, Settings};
 
 /// Per-user configuration directory (`%APPDATA%` on Windows, `~/Library/Application Support`
 /// on macOS, `$XDG_CONFIG_HOME` on Linux).
-pub fn config_dir() -> Result<PathBuf> {
+fn system_config_dir() -> Result<PathBuf> {
     let dirs = ProjectDirs::from("", "", "mqttoxide")
         .context("Could not locate the configuration directory")?;
     Ok(dirs.config_dir().to_path_buf())
+}
+
+#[cfg(not(test))]
+fn config_dir() -> Result<PathBuf> {
+    system_config_dir()
+}
+
+/// Tests never touch the real settings: every test runs on its own thread and gets its own
+/// empty folder, which is removed when the test ends.
+#[cfg(test)]
+#[expect(clippy::unnecessary_wraps, reason = "the same signature as in the app")]
+fn config_dir() -> Result<PathBuf> {
+    thread_local! {
+        static DIRECTORY: tempfile::TempDir =
+            tempfile::tempdir().expect("could not create a settings folder for the test");
+    }
+    Ok(DIRECTORY.with(|directory| directory.path().join("mqttoxide")))
+}
+
+/// Makes every later save of this test fail: a file takes the place of the folder.
+#[cfg(test)]
+pub fn make_unwritable() {
+    let directory = config_dir().unwrap();
+    fs::remove_dir_all(&directory).ok();
+    fs::write(directory, "").unwrap();
+}
+
+/// Makes saving one file fail in this test, or work again: a folder takes the place of the file.
+#[cfg(test)]
+pub fn block_file(name: &str, blocked: bool) {
+    let path = config_dir().unwrap().join(name);
+    if blocked {
+        fs::remove_file(&path).ok();
+        fs::create_dir_all(path).unwrap();
+    } else {
+        fs::remove_dir(path).unwrap();
+    }
 }
 
 /// Folder where users can drop extra theme files.
@@ -103,7 +140,59 @@ fn write_json_atomic(path: &Path, value: &impl Serialize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::random::{self, Random};
+
+    /// A damaged file gives an error or something that can be used and saved, never a crash.
+    #[test]
+    fn random_damage_to_the_saved_files_is_no_crash() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("file.json");
+        for seed in random::seeds(300) {
+            let mut random = Random::new(seed);
+            for good in [
+                include_bytes!("../packaging/smoke-test/profiles.json").as_slice(),
+                include_bytes!("../packaging/smoke-test/settings.json"),
+            ] {
+                let mut contents = good.to_vec();
+                random.damage(&mut contents);
+                fs::write(&path, contents).unwrap();
+                if let Ok(settings) = load_settings_from(&path) {
+                    assert!(settings.activity_window_ms() > 0);
+                }
+                if let Ok(profiles) = load_from(&path) {
+                    // Without `save_to`, which waits for the disk.
+                    let saved = serde_json::to_vec(&profiles).unwrap();
+                    fs::write(&path, saved).unwrap();
+                    assert_eq!(
+                        load_from(&path).unwrap().profiles.len(),
+                        profiles.profiles.len()
+                    );
+                }
+            }
+        }
+    }
     use crate::model::ConnectionProfile;
+
+    /// An update must never lose the connections of the user.
+    #[test]
+    fn files_of_version_0_1_0_still_load() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/smoke-test");
+        let collection = load_from(&folder.join("profiles.json")).unwrap();
+        let profile = &collection.profiles[0];
+        assert_eq!(collection.profiles.len(), 1);
+        assert_eq!(collection.selected_profile_id, Some(profile.id));
+        assert_eq!((profile.name.as_str(), profile.port), ("Home", 18830));
+        assert_eq!(profile.host, "127.0.0.1");
+        assert_eq!(profile.username, "tester");
+        assert_eq!(profile.password, "test-only");
+        assert!(!profile.use_tls);
+
+        let settings = load_settings_from(&folder.join("settings.json")).unwrap();
+        assert_eq!(settings.appearance, crate::model::Appearance::Dark);
+        assert_eq!(settings.recent_profiles, [profile.id]);
+        assert_eq!(settings.activity_window_minutes, Some(15));
+        assert!(settings.show_activity && settings.plot_values);
+    }
 
     #[test]
     fn profile_and_selection_survive_restart_and_edits() -> Result<()> {
@@ -233,6 +322,23 @@ mod tests {
         };
         assert!(save_to(&path, &invalid).is_err());
         assert_eq!(fs::read(&path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn tests_do_not_use_the_real_settings() -> Result<()> {
+        let real = system_config_dir()?;
+        for path in [profiles_path()?, settings_path()?, themes_dir()?] {
+            assert!(!path.starts_with(&real), "{}", path.display());
+        }
+        save_settings(&Settings {
+            show_activity: true,
+            ..Settings::default()
+        })?;
+        assert!(load_settings().show_activity);
+        // Another test, on another thread, starts empty.
+        let other = std::thread::spawn(|| load_settings().show_activity);
+        assert!(!other.join().unwrap());
         Ok(())
     }
 }

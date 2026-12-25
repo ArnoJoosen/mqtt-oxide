@@ -3,9 +3,11 @@
 mod connection;
 mod explorer;
 mod inspector;
+mod tabs;
 mod workspace;
 
 pub use connection::ConnectionController;
 pub use explorer::ExplorerState;
 pub use inspector::InspectorState;
+pub use tabs::{Opened, Tab, Tabs};
 pub use workspace::Workspace;

@@ -63,14 +63,18 @@ fn fit(widths: &[Pixels], active: usize, room: Pixels, gap: Pixels, arrow: Pixel
     }
     let mut left = room + gap - arrow - widths.get(active).map_or(px(0.0), |&width| width + gap);
     let mut full = false;
-    let (visible, hidden) = (0..widths.len()).partition(|&index| {
-        if index == active {
-            return true;
+    let (mut visible, mut hidden) = (Vec::new(), Vec::new());
+    for (index, &width) in widths.iter().enumerate() {
+        if index != active {
+            left -= width + gap;
+            full |= left < px(0.0);
         }
-        left -= widths[index] + gap;
-        full |= left < px(0.0);
-        !full
-    });
+        if index == active || !full {
+            visible.push(index);
+        } else {
+            hidden.push(index);
+        }
+    }
     TabSplit { visible, hidden }
 }
 

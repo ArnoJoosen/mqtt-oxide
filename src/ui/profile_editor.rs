@@ -70,13 +70,18 @@ impl ProfileEditor {
         }
     }
 
-    pub(super) fn initial_focus(&self, cx: &gpui::App) -> gpui::FocusHandle {
+    pub(super) fn initial_focus(&self, cx: &App) -> gpui::FocusHandle {
         self.name.focus_handle(cx)
     }
 
     pub(super) fn set_error(&mut self, message: String, cx: &mut Context<Self>) {
         self.error = Some(message);
         cx.notify();
+    }
+
+    #[cfg(test)]
+    pub(super) fn error(&self) -> Option<&str> {
+        self.error.as_deref()
     }
 
     fn save(&mut self, cx: &mut Context<Self>) {
@@ -107,6 +112,7 @@ impl ProfileEditor {
 
 fn field(label: &'static str, input: &Entity<InputState>, cx: &App) -> gpui::Div {
     div()
+        .debug_selector(|| format!("field:{label}"))
         .w_full()
         .min_w_0()
         .flex()
@@ -166,10 +172,10 @@ impl Render for ProfileEditor {
                 div()
                     .flex()
                     .gap_3()
-                    .when(compact, |row| row.flex_col())
+                    .when(compact, Styled::flex_col)
                     .child(
                         field("Broker host (without mqtt://)", &self.host, cx)
-                            .when(!compact, |field| field.flex_1()),
+                            .when(!compact, Styled::flex_1),
                     )
                     .child(field("Port", &self.port, cx).when(!compact, |field| {
                         field.w(rem(style::EDITOR_LABEL_WIDTH)).flex_shrink_0()
@@ -177,6 +183,7 @@ impl Render for ProfileEditor {
             )
             .child(
                 Checkbox::new("profile-tls")
+                    .debug_selector(|| "editor-tls".into())
                     .label("Use TLS")
                     .checked(self.draft.use_tls)
                     .on_change(cx.listener(|this, checked, _, cx| {
@@ -188,15 +195,9 @@ impl Render for ProfileEditor {
                 div()
                     .flex()
                     .gap_3()
-                    .when(compact, |row| row.flex_col())
-                    .child(
-                        field("Username", &self.username, cx)
-                            .when(!compact, |field| field.flex_1()),
-                    )
-                    .child(
-                        field("Password", &self.password, cx)
-                            .when(!compact, |field| field.flex_1()),
-                    ),
+                    .when(compact, Styled::flex_col)
+                    .child(field("Username", &self.username, cx).when(!compact, Styled::flex_1))
+                    .child(field("Password", &self.password, cx).when(!compact, Styled::flex_1)),
             )
             .child(
                 div()
@@ -217,12 +218,14 @@ impl Render for ProfileEditor {
                     .gap_2()
                     .child(
                         Button::new("cancel-profile")
+                            .debug_selector(|| "editor-cancel".into())
                             .small()
                             .label("Cancel")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(ProfileEvent::Cancel))),
                     )
                     .child(
                         Button::new("save-profile")
+                            .debug_selector(|| "editor-save".into())
                             .small()
                             .primary()
                             .label("Save profile")

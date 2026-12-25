@@ -13,6 +13,10 @@ use super::{MqttOxide, avatar, scale::rem};
 const LOGO: &[u8] = include_bytes!("logo.svg");
 
 /// Shown when no connection tab is open: the saved connections and a button to add one.
+#[expect(
+    clippy::too_many_lines,
+    reason = "older than this rule; split it when it changes"
+)]
 pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl IntoElement {
     let profiles = view.visible_profiles(cx, view.filter_visible());
     div()
@@ -71,6 +75,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                                 let id = profile.id;
                                 div()
                                     .id(format!("welcome-profile-{id}"))
+                                    .debug_selector(|| format!("open:{}", profile.name))
                                     .px_2()
                                     .py_1()
                                     .rounded_control()
@@ -112,6 +117,7 @@ pub(super) fn render(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> impl Into
                 .child(
                     div().flex().justify_center().child(
                         Button::new("welcome-new-connection")
+                            .debug_selector(|| "new-connection".into())
                             .small()
                             .primary()
                             .icon(IconName::Plus)
