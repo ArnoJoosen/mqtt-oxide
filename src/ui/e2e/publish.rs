@@ -198,3 +198,35 @@ fn the_form_stays_open_after_a_restart(cx: &mut TestAppContext) {
     assert!(!app.shows("publish-panel"));
     assert!(!storage::load_settings().show_publish);
 }
+
+#[gpui::test]
+fn an_earlier_failure_does_not_hide_that_a_message_clears_the_stored_one(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.set_fault(Fault::NoPublishAnswer);
+    let mut app = TestApp::connected(&broker, cx);
+    app.click("toggle-publish");
+    enter(&mut app, "publish-topic", "home/door");
+    enter(&mut app, "publish-message", "open");
+    app.click("publish-retain");
+    app.click("publish-qos:1");
+    app.click("publish-send");
+    app.wait_until("the message", |_| broker.received().len() == 1);
+    // The text is changed while the message is on its way.
+    app.click("publish-message");
+    app.press("secondary-a");
+    app.press("backspace");
+    broker.drop_connections();
+    broker.set_fault(None);
+    app.wait_for_status("Reconnecting…");
+    app.wait_for_status("Connected");
+    assert!(failure(&app).contains("may or may not have arrived"));
+    assert!(app.shows("publish-result") && app.shows("publish-warning"));
+
+    app.click("publish-send");
+    app.wait_for_publish(&PublishStatus::Confirmed);
+    assert!(!app.shows("publish-warning"));
+    assert_eq!(
+        broker.received().last(),
+        Some(&message("home/door", "", 1, true))
+    );
+}

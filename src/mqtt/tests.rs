@@ -3,13 +3,14 @@
 use std::{
     io::{ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},
+    sync::atomic::Ordering,
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
 
-use super::Session;
+use super::{Session, session::lock};
 use crate::{
     config,
     model::{ConnectionProfile, ConnectionState, PublishRequest, PublishStatus},
@@ -403,5 +404,51 @@ fn random_packets_do_not_stop_the_app_from_noticing_a_lost_connection() -> Resul
         drop(session);
         worker.join().expect("broker thread panicked").ok();
     }
+    Ok(())
+}
+
+/// The library notices a lost connection a moment before the app does. A message from that
+/// moment must not reach the broker later, when nobody expects it.
+#[test]
+fn a_message_from_the_moment_the_connection_breaks_is_never_sent() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    listener.set_nonblocking(true)?;
+    let (hang_up, may_hang_up) = std::sync::mpsc::channel::<()>();
+    let worker = thread::spawn(move || -> Result<()> {
+        let mut first = accept(&listener)?;
+        acknowledge_connect(&mut first)?;
+        acknowledge_subscriptions(&mut first, [1, 1])?;
+        may_hang_up.recv()?;
+        drop(first);
+        let mut second = accept(&listener)?;
+        acknowledge_connect(&mut second)?;
+        acknowledge_subscriptions(&mut second, [1, 1])?;
+        // Only the message that was sent again on purpose.
+        let (header, body) = read_packet(&mut second)?;
+        assert_eq!((header, &body[5..]), (0x30, &b"retry"[..]));
+        assert_eq!(read_packet(&mut second)?.0, 0xe0);
+        Ok(())
+    });
+    let session = session(port)?;
+    let connected = || matches!(session.state(), ConnectionState::Connected { .. });
+    wait_until(connected)?;
+    {
+        // While this is held, the networking thread cannot tell that the connection is lost.
+        let state = lock(&session.state);
+        hang_up.send(())?;
+        wait_until(|| session.outbox.breaks.load(Ordering::SeqCst) == 1)?;
+        session.hand_over(&state, request(0, false))?;
+    }
+    wait_until(|| matches!(session.publish_status(), PublishStatus::Failed(_)))?;
+    wait_until(connected)?;
+    // Enough time for the old message to go out, if it was still waiting somewhere.
+    thread::sleep(Duration::from_millis(100));
+    let mut retry = request(0, false);
+    retry.payload = b"retry".to_vec();
+    session.publish(retry)?;
+    wait_until(|| session.publish_status() == PublishStatus::Sent)?;
+    drop(session);
+    worker.join().expect("broker thread panicked")?;
     Ok(())
 }

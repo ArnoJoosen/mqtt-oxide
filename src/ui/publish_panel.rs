@@ -155,23 +155,32 @@ pub(super) fn inspector_column(
         .children(form.flatten().map(|form| form.rounded_br(corner)))
 }
 
-/// What to say below the form, and in which colour.
-fn note(form: &PublishForm, connection: &ConnectionController, cx: &App) -> (String, Hsla) {
+/// What came of the last message, and in which colour.
+fn result(connection: &ConnectionController, cx: &App) -> Option<(String, Hsla)> {
     let muted = cx.theme().muted_foreground;
-    let clears_retained = form.retain && form.message.read(cx).value().is_empty();
-    // Changing the draft clears an earlier result, so a result never hides the warning.
-    match connection.publish_status() {
+    Some(match connection.publish_status() {
         PublishStatus::Failed(error) => (error.clone(), cx.theme().danger),
         PublishStatus::Sending => ("Sending…".into(), muted),
         _ if !connection.is_connected() => ("Connect to a broker to publish.".into(), muted),
         PublishStatus::Sent => ("Sent".into(), cx.theme().success),
         PublishStatus::Confirmed => ("Confirmed by the broker".into(), cx.theme().success),
-        PublishStatus::Idle if clears_retained => (
-            "An empty retained message clears the stored one.".into(),
-            cx.theme().warning,
-        ),
-        PublishStatus::Idle => (String::new(), muted),
-    }
+        PublishStatus::Idle => return None,
+    })
+}
+
+/// What to know before sending this draft. An earlier failure says nothing about it, so that
+/// does not hide the warning. After a success the draft is the message that was just sent.
+fn warning(
+    form: &PublishForm,
+    connection: &ConnectionController,
+    cx: &App,
+) -> Option<&'static str> {
+    let clears_retained = form.retain && form.message.read(cx).value().is_empty();
+    let unsent = matches!(
+        connection.publish_status(),
+        PublishStatus::Idle | PublishStatus::Failed(_)
+    );
+    (clears_retained && unsent).then_some("An empty retained message clears the stored one.")
 }
 
 fn title_row(cx: &mut Context<MqttOxide>) -> impl IntoElement + use<> {
@@ -251,7 +260,18 @@ fn send_row(
     cx: &mut Context<MqttOxide>,
 ) -> impl IntoElement + use<> {
     let muted = cx.theme().muted_foreground;
-    let (note, color) = note(form, connection, cx);
+    let result = result(connection, cx).map(|(text, color)| {
+        div()
+            .debug_selector(|| "publish-result".into())
+            .text_color(color)
+            .child(text)
+    });
+    let warning = warning(form, connection, cx).map(|text| {
+        div()
+            .debug_selector(|| "publish-warning".into())
+            .text_color(cx.theme().warning)
+            .child(text)
+    });
     div()
         .flex_shrink_0()
         .flex()
@@ -307,8 +327,8 @@ fn send_row(
                 .flex_1()
                 .min_w_0()
                 .text_xs()
-                .text_color(color)
-                .child(note),
+                .children(result)
+                .children(warning),
         )
         .child(
             div()

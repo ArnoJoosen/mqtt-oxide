@@ -24,7 +24,7 @@ use crate::{
 /// A connection to one broker. Dropping it says goodbye to the broker and stops the thread.
 pub struct Session {
     pub receiver: Receiver<ReceivedMessage>,
-    state: Arc<Mutex<ConnectionState>>,
+    pub(super) state: Arc<Mutex<ConnectionState>>,
     dropped: Arc<AtomicU64>,
     pub(super) outbox: Arc<Outbox>,
     stop: Option<oneshot::Sender<()>>,
@@ -98,16 +98,20 @@ impl Session {
     /// MQTT library would keep it and send it at an unexpected moment.
     pub fn publish(&self, request: PublishRequest) -> Result<()> {
         request.validate()?;
+        // Held until the message is handed over, so a lost connection is noticed either
+        // before this or for this message. See `connection_lost`.
+        let state = lock(&self.state);
+        self.hand_over(&state, request)
+    }
+
+    pub(super) fn hand_over(&self, state: &ConnectionState, request: PublishRequest) -> Result<()> {
         let qos = match request.qos {
             0 => QoS::AtMostOnce,
             1 => QoS::AtLeastOnce,
             _ => QoS::ExactlyOnce,
         };
-        // Held until the message is handed over, so a lost connection is noticed either
-        // before this or for this message. See `connection_lost`.
-        let state = lock(&self.state);
         ensure!(
-            matches!(*state, ConnectionState::Connected { .. }),
+            matches!(state, ConnectionState::Connected { .. }),
             "Not connected."
         );
         let client = self.outbox.client.get().context("Not connected.")?;
@@ -156,7 +160,7 @@ impl Drop for Session {
     }
 }
 
-fn lock(state: &Mutex<ConnectionState>) -> MutexGuard<'_, ConnectionState> {
+pub fn lock(state: &Mutex<ConnectionState>) -> MutexGuard<'_, ConnectionState> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -169,6 +173,8 @@ pub fn set_state(state: &Mutex<ConnectionState>, next: ConnectionState) {
 /// Records that the connection broke, together with what that means for a message that was
 /// being sent.
 pub fn connection_lost(state: &Mutex<ConnectionState>, outbox: &Outbox, next: ConnectionState) {
+    #[cfg(test)]
+    outbox.breaks.fetch_add(1, Ordering::SeqCst);
     let mut state = lock(state);
     let mut publishing = outbox.publishing();
     publishing.fail("The connection was lost. The message may or may not have arrived.");

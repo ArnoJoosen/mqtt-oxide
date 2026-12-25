@@ -65,12 +65,12 @@ pub async fn run(
                 return;
             }
             () = outbox.reset_needed() => {
-                forget_message(&mut event_loop);
                 subscription_deadline = None;
                 logged_in = false;
                 connection_lost(&state, &outbox, ConnectionState::Reconnecting(
                     "The broker did not confirm a message in time. Reconnecting.".into()
                 ));
+                forget_requests(&mut event_loop);
                 continue;
             }
             result = event_loop.poll() => result,
@@ -130,6 +130,7 @@ pub async fn run(
                         "{reason}. Retrying in {retry_seconds}s."
                     )),
                 );
+                forget_requests(&mut event_loop);
                 tokio::select! {
                     _ = &mut cancelled => { set_state(&state, ConnectionState::Disconnected); return; }
                     () = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
@@ -140,12 +141,13 @@ pub async fn run(
     }
 }
 
-/// Ends the connection and drops a message that was never confirmed, instead of sending it again
-/// on the next connection.
-fn forget_message(event_loop: &mut EventLoop) {
+/// Ends the connection and drops everything that was still to be sent, so that it does not go out
+/// on the next connection. Call it after `connection_lost`: only then can the app not add a
+/// message any more. Messages that were received stay.
+fn forget_requests(event_loop: &mut EventLoop) {
+    // Also takes what is still waiting in the channel of the client.
     event_loop.clean();
     event_loop.pending.clear();
-    event_loop.state.events.clear();
     event_loop.state.collision = None;
 }
 

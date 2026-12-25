@@ -61,6 +61,10 @@ pub struct Outbox {
     pub publishing: Mutex<Publishing>,
     /// Wakes the networking thread when `reset_needed` is set.
     pub timed_out: Notify,
+    /// How often the connection broke, counted before the app is told. Lets a test act in
+    /// between.
+    #[cfg(test)]
+    pub breaks: std::sync::atomic::AtomicUsize,
 }
 
 impl Outbox {
