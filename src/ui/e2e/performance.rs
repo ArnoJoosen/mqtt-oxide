@@ -112,3 +112,21 @@ fn many_topics_do_not_make_the_window_slow(cx: &mut TestAppContext) {
     let many = fastest(15_000);
     assert!(many < few * 2, "100 topics: {few:?}, 15,000: {many:?}");
 }
+
+#[gpui::test]
+fn a_full_history_does_not_make_the_window_slow(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("busy", "1");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("busy", "1");
+    app.click("toggle-activity");
+    app.click("value-graph");
+    let mut fastest = |messages| {
+        app.fill_history("busy", messages);
+        let times = (0..15).map(|_| app.draw_time());
+        times.min().unwrap_or(Duration::MAX)
+    };
+    let few = fastest(10);
+    let many = fastest(2_000);
+    assert!(many < few * 2, "10 messages: {few:?}, 2,000: {many:?}");
+}

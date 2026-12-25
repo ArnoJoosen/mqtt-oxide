@@ -193,6 +193,7 @@ impl<'a> TestApp<'a> {
             self.cx.executor().advance_clock(config::POLL_INTERVAL);
             self.cx.run_until_parked();
         }
+        super::video::glance(self.cx, "Wait");
     }
 
     #[track_caller]
@@ -287,6 +288,27 @@ impl<'a> TestApp<'a> {
                     qos: 0,
                     retained: false,
                 });
+            }
+            topics.rebuild_rows();
+            cx.notify();
+        });
+        self.cx.run_until_parked();
+    }
+
+    /// Receives this many messages on one topic, spread over the last minute, without a broker.
+    pub fn fill_history(&mut self, topic: &str, count: u64) {
+        self.view.update(self.cx, |view, cx| {
+            let now = crate::topics::now_ms();
+            let topics = &mut view.active_mut().explorer.topics;
+            for index in 0..count {
+                let message = ReceivedMessage {
+                    topic: topic.into(),
+                    payload: b"21.5".to_vec(),
+                    original_size: 4,
+                    qos: 0,
+                    retained: false,
+                };
+                topics.ingest_at(message, now - 60_000 + index * 60_000 / count);
             }
             topics.rebuild_rows();
             cx.notify();

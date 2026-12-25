@@ -69,6 +69,11 @@ pub fn prepare(cx: &mut TestAppContext) {
     cx.foreground_executor = headless.foreground_executor.clone();
 }
 
+/// Adds a single picture, to show something that moves.
+pub fn glance(cx: &mut VisualTestContext, step: &str) {
+    add(cx, step, 1);
+}
+
 /// Shows the result of a step for a moment.
 pub fn show(cx: &mut VisualTestContext, step: &str) {
     add(cx, step, HOLD);

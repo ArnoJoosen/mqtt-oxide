@@ -79,6 +79,13 @@ pub const DEFAULT_HISTORY_MINUTES: u32 = 5;
 pub const MAX_HISTORY_MINUTES: u32 = 24 * 60;
 /// The timeline and graph never zoom in further than this, in milliseconds.
 pub const MIN_VISIBLE_HISTORY_MS: u64 = 10_000;
+/// Spans the arrivals strip and the value graph can show, in milliseconds. They take the first
+/// one that fits, so the scale stays the same for a while instead of changing with every message.
+pub const HISTORY_SPANS_MS: [u64; 9] = [
+    10_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000,
+];
+/// They are redrawn this many times while a message crosses them: about once per pixel.
+pub const HISTORY_STEPS: u64 = 400;
 /// How often relative times are refreshed and old history is removed.
 pub const HISTORY_REFRESH: Duration = Duration::from_secs(1);
 /// Arrival times kept per topic (8 bytes each). The oldest are dropped first.
@@ -94,5 +101,5 @@ pub const VALUE_BUDGET: usize = 100_000;
 pub const SMALL_HISTORY: usize = 32;
 /// Longer payloads are never treated as a number, in bytes.
 pub const MAX_NUMBER_BYTES: usize = 64;
-/// Points drawn across the width of the value graph.
-pub const GRAPH_POINTS: usize = 72;
+/// Points across the width of the value graph, about one per pixel.
+pub const GRAPH_POINTS: u64 = 240;

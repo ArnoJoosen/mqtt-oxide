@@ -36,6 +36,7 @@ use crate::{
     config::{self, MAX_CONNECTIONS},
     model::{Appearance, ProfileCollection, Settings},
     state::{self, Tabs, Workspace},
+    topics::TopicNode,
 };
 use profile_editor::ProfileEditor;
 
@@ -82,6 +83,8 @@ pub struct MqttOxide {
     settings: Settings,
     settings_section: Option<SettingsSection>,
     _appearance_subscription: Subscription,
+    /// Time in the history that the window shows, see `history_moved`.
+    drawn_ms: u64,
     /// Redraws once a second so relative times ("4s ago") keep moving between messages.
     _clock_task: gpui::Task<()>,
     editor: Option<Entity<ProfileEditor>>,
@@ -152,6 +155,7 @@ impl MqttOxide {
             settings,
             settings_section: None,
             _appearance_subscription: appearance_subscription,
+            drawn_ms: 0,
             _clock_task: clock_task,
             editor: None,
             editor_subscription: None,
@@ -172,18 +176,32 @@ impl MqttOxide {
 
     /// Whether the visible inspector has a timeline whose labels depend on the clock.
     fn shows_relative_times(&self) -> bool {
-        if !self.settings.show_activity {
-            return false;
-        }
+        self.moving_topic().is_some()
+    }
+
+    /// The topic in the activity panel, while its history still moves.
+    fn moving_topic(&self) -> Option<&TopicNode> {
         let workspace = self.active();
-        if !workspace.connection.is_active() {
-            return false;
+        if !self.settings.show_activity || !workspace.connection.is_active() {
+            return None;
         }
-        workspace
-            .explorer
-            .selected
-            .and_then(|index| workspace.explorer.topics.nodes.get(index))
-            .is_some_and(|node| !node.arrivals.is_empty())
+        let explorer = &workspace.explorer;
+        let node = explorer.topics.nodes.get(explorer.selected?)?;
+        (!node.arrivals.is_empty()).then_some(node)
+    }
+
+    /// Whether the arrivals or the value graph have moved about a pixel since they were drawn.
+    fn history_moved(&self) -> bool {
+        let Some(node) = self.moving_topic() else {
+            return false;
+        };
+        let now = self.active().history_time();
+        let window = self.settings.activity_window_ms();
+        // The one that shows the shortest time moves the fastest.
+        let oldest = node.arrivals.front().copied();
+        let oldest = oldest.max(node.values.front().map(|&(at, _)| at));
+        now.saturating_sub(self.drawn_ms)
+            >= timeline::span(oldest, now, window) / config::HISTORY_STEPS
     }
 }
 
@@ -193,6 +211,7 @@ impl Render for MqttOxide {
         reason = "older than this rule; split it when it changes"
     )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.drawn_ms = self.active().history_time();
         let names: Vec<_> = self.tabs.iter().map(|tab| self.tab_name(tab)).collect();
         let tab_split = bar_layout::split(&names, self.tabs.selected(), window, cx);
         if tab_split.hidden.is_empty() && self.open_menu == Some(Menu::MoreTabs) {

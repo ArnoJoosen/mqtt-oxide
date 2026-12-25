@@ -116,7 +116,7 @@ impl MqttOxide {
             return false;
         };
         let outcome = tab.workspace.poll();
-        if outcome.changed {
+        if outcome.changed || (self.active().id == tab_id && self.history_moved()) {
             cx.notify();
         }
         outcome.keep_polling
