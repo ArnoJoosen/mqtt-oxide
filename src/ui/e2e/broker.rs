@@ -23,6 +23,17 @@ pub enum Fault {
     NoSubscribeAnswer,
     /// Stops answering pings, like a connection that died without notice.
     NoPingAnswer,
+    /// Never confirms the messages it gets.
+    NoPublishAnswer,
+}
+
+/// A message that a client sent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Received {
+    pub topic: String,
+    pub payload: Vec<u8>,
+    pub qos: u8,
+    pub retain: bool,
 }
 
 /// What the broker accepts. The default accepts everyone and everything.
@@ -45,6 +56,7 @@ struct State {
     /// Topic and payload of the messages every new subscriber gets.
     retained: Vec<(String, Vec<u8>)>,
     subscribers: Vec<TcpStream>,
+    received: Vec<Received>,
     /// Successful logins so far.
     logins: usize,
     /// Clients that said goodbye before closing the connection.
@@ -126,6 +138,11 @@ impl Broker {
             .push((topic.into(), payload.as_ref().into()));
     }
 
+    /// The messages that clients sent, oldest first.
+    pub fn received(&self) -> Vec<Received> {
+        lock(&self.state).received.clone()
+    }
+
     /// Cuts every connection without a goodbye, like a network failure.
     pub fn drop_connections(&self) {
         for subscriber in lock(&self.state).subscribers.drain(..) {
@@ -189,6 +206,13 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> Result<()> {
                 state.logins += 1;
                 stream.write_all(&[0x20, 2, 0, 0])?;
             }
+            // PUBLISH
+            (3, fault) => {
+                let answer = fault != Some(Fault::NoPublishAnswer);
+                take_message(kind, &body, answer, &mut stream, &mut lock(state))?;
+            }
+            // PUBREL, the second half of QoS 2
+            (6, _) => stream.write_all(&packet(0x70, &body))?,
             // SUBSCRIBE
             (8, _) => {
                 // Holding the lock until the client is listed keeps other messages from
@@ -218,6 +242,48 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> Result<()> {
             _ => {}
         }
     }
+}
+
+/// Confirms a message and sends it to every subscriber, also to the one it came from.
+fn take_message(
+    kind: u8,
+    body: &[u8],
+    answer: bool,
+    stream: &mut TcpStream,
+    state: &mut State,
+) -> Result<()> {
+    let (qos, retain) = (kind >> 1 & 3, kind & 1 != 0);
+    let mut rest = body;
+    let topic = take_string(&mut rest);
+    if qos > 0 {
+        let (id, payload) = rest.split_at(2);
+        rest = payload;
+        if answer {
+            // PUBACK for QoS 1, PUBREC for QoS 2.
+            stream.write_all(&packet(if qos == 1 { 0x40 } else { 0x50 }, id))?;
+        }
+    }
+    state.received.push(Received {
+        topic: topic.clone(),
+        payload: rest.to_vec(),
+        qos,
+        retain,
+    });
+    if !answer {
+        return Ok(());
+    }
+    if retain {
+        // An empty message only removes the old one.
+        state.retained.retain(|(other, _)| *other != topic);
+        if !rest.is_empty() {
+            state.retained.push((topic.clone(), rest.to_vec()));
+        }
+    }
+    let message = publish_packet(&topic, rest, false);
+    for subscriber in &mut state.subscribers {
+        subscriber.write_all(&message).ok();
+    }
+    Ok(())
 }
 
 /// The username and password in a CONNECT packet.

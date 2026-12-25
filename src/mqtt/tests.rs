@@ -3,16 +3,17 @@
 use std::{
     io::{ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},
+    sync::atomic::Ordering,
     thread,
     time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, ensure};
 
-use super::Session;
+use super::{Session, session::lock};
 use crate::{
     config,
-    model::{ConnectionProfile, ConnectionState},
+    model::{ConnectionProfile, ConnectionState, PublishRequest, PublishStatus},
     random::{self, Random},
 };
 
@@ -23,24 +24,29 @@ fn broker(
     let port = listener.local_addr()?.port();
     listener.set_nonblocking(true)?;
     let worker = thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break stream,
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    ensure!(Instant::now() < deadline, "Client did not connect");
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) => return Err(error.into()),
-            }
-        };
-        // On Windows and macOS the connection inherits this from the listener.
-        stream.set_nonblocking(false)?;
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+        let stream = accept(&listener)?;
         handler(stream)
     });
     Ok((port, worker))
+}
+
+fn accept(listener: &TcpListener) -> Result<TcpStream> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let stream = loop {
+        match listener.accept() {
+            Ok((stream, _)) => break stream,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                ensure!(Instant::now() < deadline, "Client did not connect");
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    // On Windows and macOS the connection inherits this from the listener.
+    stream.set_nonblocking(false)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+    Ok(stream)
 }
 
 fn read_packet(stream: &mut TcpStream) -> Result<(u8, Vec<u8>)> {
@@ -86,6 +92,29 @@ fn acknowledge_subscriptions(stream: &mut TcpStream, grants: [u8; 2]) -> Result<
     assert_eq!(filters, ["#", "$SYS/#"]);
     stream.write_all(&[0x90, 4, body[0], body[1], grants[0], grants[1]])?;
     Ok(())
+}
+
+/// Runs a fake broker that accepts the connection and then hands over to `handler`.
+fn connected_session(
+    handler: impl FnOnce(&mut TcpStream) -> Result<()> + Send + 'static,
+) -> Result<(Session, thread::JoinHandle<Result<()>>)> {
+    let (port, worker) = broker(|mut stream| {
+        acknowledge_connect(&mut stream)?;
+        acknowledge_subscriptions(&mut stream, [1, 1])?;
+        handler(&mut stream)
+    })?;
+    let session = session(port)?;
+    wait_until(|| matches!(session.state(), ConnectionState::Connected { .. }))?;
+    Ok((session, worker))
+}
+
+fn request(qos: u8, retain: bool) -> PublishRequest {
+    PublishRequest {
+        topic: "a/b".into(),
+        payload: b"hi".to_vec(),
+        qos,
+        retain,
+    }
 }
 
 fn session(port: u16) -> Result<Session> {
@@ -206,6 +235,109 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
 }
 
 #[test]
+fn publishes_with_every_qos() -> Result<()> {
+    let (session, worker) = connected_session(|stream| {
+        // QoS 0 has no packet id and no reply.
+        assert_eq!(read_packet(stream)?, (0x31, b"\x00\x03a/bhi".to_vec()));
+        let (header, body) = read_packet(stream)?;
+        assert_eq!((header, &body[..5]), (0x32, &b"\x00\x03a/b"[..]));
+        assert_eq!(&body[7..], b"hi");
+        thread::sleep(Duration::from_millis(100));
+        stream.write_all(&[0x40, 2, body[5], body[6]])?;
+        let (header, body) = read_packet(stream)?;
+        assert_eq!(header, 0x35);
+        let id = [body[5], body[6]];
+        stream.write_all(&[0x50, 2, id[0], id[1]])?;
+        assert_eq!(read_packet(stream)?, (0x62, id.to_vec()));
+        stream.write_all(&[0x70, 2, id[0], id[1]])?;
+        assert_eq!(read_packet(stream)?.0, 0xe0);
+        Ok(())
+    })?;
+    session.publish(request(0, true))?;
+    wait_until(|| session.publish_status() == PublishStatus::Sent)?;
+    session.publish(request(1, false))?;
+    // The reply is held back, so a second message has to wait.
+    assert_eq!(session.publish_status(), PublishStatus::Sending);
+    assert!(session.publish(request(0, false)).is_err());
+    wait_until(|| session.publish_status() == PublishStatus::Confirmed)?;
+    session.publish(request(2, true))?;
+    wait_until(|| session.publish_status() == PublishStatus::Confirmed)?;
+    drop(session);
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
+fn losing_the_connection_fails_the_message_and_refuses_new_ones() -> Result<()> {
+    let (session, worker) = connected_session(|stream| {
+        assert_eq!(read_packet(stream)?.0, 0x32);
+        Ok(()) // Hangs up without confirming.
+    })?;
+    session.publish(request(1, false))?;
+    wait_until(|| matches!(session.publish_status(), PublishStatus::Failed(_)))?;
+    assert!(session.publish(request(0, false)).is_err());
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
+fn an_invalid_message_does_not_end_the_connection() -> Result<()> {
+    let (session, worker) = connected_session(|stream| {
+        assert_eq!(read_packet(stream)?.0, 0xe0);
+        Ok(())
+    })?;
+    let mut too_large = request(0, false);
+    too_large.payload = vec![0; config::MAX_PACKET_BYTES];
+    assert!(session.publish(too_large).is_err());
+    let mut wildcard = request(0, false);
+    wildcard.topic = "a/#".into();
+    assert!(session.publish(wildcard).is_err());
+    assert!(matches!(session.state(), ConnectionState::Connected { .. }));
+    drop(session);
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
+fn an_unconfirmed_message_is_dropped_with_its_connection() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    listener.set_nonblocking(true)?;
+    let worker = thread::spawn(move || -> Result<()> {
+        let mut first = accept(&listener)?;
+        acknowledge_connect(&mut first)?;
+        acknowledge_subscriptions(&mut first, [1, 1])?;
+        assert_eq!(read_packet(&mut first)?.0, 0x32); // Never confirmed.
+        let mut second = accept(&listener)?;
+        acknowledge_connect(&mut second)?;
+        acknowledge_subscriptions(&mut second, [1, 1])?;
+        // The next packet is the new message, not the old one again.
+        let (header, body) = read_packet(&mut second)?;
+        assert_eq!((header, &body[7..]), (0x32, &b"new"[..]));
+        second.write_all(&[0x40, 2, body[5], body[6]])?;
+        assert_eq!(read_packet(&mut second)?.0, 0xe0);
+        Ok(())
+    });
+    let session = session(port)?;
+    let connected = || matches!(session.state(), ConnectionState::Connected { .. });
+    wait_until(connected)?;
+    session.publish(request(1, false))?;
+    wait_until(|| session.outbox.publishing().packet_id.is_some())?;
+    // Pretend the time is up instead of waiting for it.
+    session.outbox.publishing().started = Instant::now().checked_sub(config::PUBLISH_TIMEOUT);
+    assert!(matches!(session.publish_status(), PublishStatus::Failed(_)));
+    wait_until(|| !session.outbox.publishing().reset_needed)?;
+    wait_until(connected)?;
+    let mut next = request(1, false);
+    next.payload = b"new".to_vec();
+    session.publish(next)?;
+    wait_until(|| session.publish_status() == PublishStatus::Confirmed)?;
+    drop(session);
+    worker.join().expect("broker thread panicked")?;
+    Ok(())
+}
+
+#[test]
 fn an_oversized_message_stops_the_connection() -> Result<()> {
     let (port, worker) = broker(|mut stream| {
         acknowledge_connect(&mut stream)?;
@@ -272,5 +404,51 @@ fn random_packets_do_not_stop_the_app_from_noticing_a_lost_connection() -> Resul
         drop(session);
         worker.join().expect("broker thread panicked").ok();
     }
+    Ok(())
+}
+
+/// The library notices a lost connection a moment before the app does. A message from that
+/// moment must not reach the broker later, when nobody expects it.
+#[test]
+fn a_message_from_the_moment_the_connection_breaks_is_never_sent() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    listener.set_nonblocking(true)?;
+    let (hang_up, may_hang_up) = std::sync::mpsc::channel::<()>();
+    let worker = thread::spawn(move || -> Result<()> {
+        let mut first = accept(&listener)?;
+        acknowledge_connect(&mut first)?;
+        acknowledge_subscriptions(&mut first, [1, 1])?;
+        may_hang_up.recv()?;
+        drop(first);
+        let mut second = accept(&listener)?;
+        acknowledge_connect(&mut second)?;
+        acknowledge_subscriptions(&mut second, [1, 1])?;
+        // Only the message that was sent again on purpose.
+        let (header, body) = read_packet(&mut second)?;
+        assert_eq!((header, &body[5..]), (0x30, &b"retry"[..]));
+        assert_eq!(read_packet(&mut second)?.0, 0xe0);
+        Ok(())
+    });
+    let session = session(port)?;
+    let connected = || matches!(session.state(), ConnectionState::Connected { .. });
+    wait_until(connected)?;
+    {
+        // While this is held, the networking thread cannot tell that the connection is lost.
+        let state = lock(&session.state);
+        hang_up.send(())?;
+        wait_until(|| session.outbox.breaks.load(Ordering::SeqCst) == 1)?;
+        session.hand_over(&state, request(0, false))?;
+    }
+    wait_until(|| matches!(session.publish_status(), PublishStatus::Failed(_)))?;
+    wait_until(connected)?;
+    // Enough time for the old message to go out, if it was still waiting somewhere.
+    thread::sleep(Duration::from_millis(100));
+    let mut retry = request(0, false);
+    retry.payload = b"retry".to_vec();
+    session.publish(retry)?;
+    wait_until(|| session.publish_status() == PublishStatus::Sent)?;
+    drop(session);
+    worker.join().expect("broker thread panicked")?;
     Ok(())
 }

@@ -12,6 +12,7 @@ mod message_panel;
 mod preferences;
 mod profile_editor;
 mod profiles;
+mod publish_panel;
 mod scale;
 mod splitter;
 mod style;
@@ -61,13 +62,23 @@ enum SettingsSection {
     Theme,
 }
 
-/// An open connection tab, with the task that polls its session.
-type Tab = state::Tab<gpui::Task<()>>;
+/// What the window keeps for each open connection tab.
+#[derive(Default)]
+struct TabView {
+    /// Polls the session of this tab.
+    poll_task: Option<gpui::Task<()>>,
+    /// Created when the publish form is first shown in this tab.
+    publish_form: Option<publish_panel::PublishForm>,
+}
+
+type Tab = state::Tab<TabView>;
 
 pub struct MqttOxide {
     topic_tree_ratio: f32,
     /// Share of the window taken by the activity panel when it is open.
     activity_ratio: f32,
+    /// Share of the message inspector's height taken by the publish form when it is open.
+    publish_ratio: f32,
     profiles: ProfileCollection,
     /// The pop-up for managing all saved connections.
     manager_open: bool,
@@ -93,7 +104,7 @@ pub struct MqttOxide {
     settings_error: Option<String>,
     /// The same for the saved connections. They are in another file, so one can fail alone.
     profile_error: Option<String>,
-    tabs: Tabs<gpui::Task<()>>,
+    tabs: Tabs<TabView>,
 }
 
 impl MqttOxide {
@@ -145,6 +156,7 @@ impl MqttOxide {
         Self {
             topic_tree_ratio: style::TREE_DEFAULT_RATIO,
             activity_ratio: style::ACTIVITY_DEFAULT_RATIO,
+            publish_ratio: style::PUBLISH_DEFAULT_RATIO,
             profiles,
             manager_open: false,
             menu_open_at_press: None,
@@ -217,6 +229,9 @@ impl Render for MqttOxide {
         if tab_split.hidden.is_empty() && self.open_menu == Some(Menu::MoreTabs) {
             // Its button is gone, so the list must not come back by itself later.
             self.close_menus();
+        }
+        if self.settings.show_publish {
+            self.publish_form(window, cx);
         }
         let splitter_width = scale::rem(style::SPLITTER_WIDTH).to_pixels(window.rem_size());
         let available_width = (scale::content_width(window) - splitter_width).max(px(0.0));
@@ -328,7 +343,11 @@ impl Render for MqttOxide {
                         ))
                         .child(topic_tree::render(tree_width, self, cx).rounded_bl(corners.bottom_left))
                         .child(splitter::render(cx))
-                        .child(message_panel::render(self, cx).when(!self.settings.show_activity, |panel| panel.rounded_br(corners.bottom_right)))
+                        .child(publish_panel::inspector_column(
+                            self,
+                            if self.settings.show_activity { px(0.0) } else { corners.bottom_right },
+                            cx,
+                        ))
                         .children(
                             self.settings
                                 .show_activity

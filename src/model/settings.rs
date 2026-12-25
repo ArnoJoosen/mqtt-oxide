@@ -27,6 +27,8 @@ pub struct Settings {
     pub recent_profiles: Vec<Uuid>,
     /// Whether the activity side panel (message arrival timeline) is open.
     pub show_activity: bool,
+    /// Whether the publish form under the message inspector is open.
+    pub show_publish: bool,
     /// How many minutes of message arrival times to keep (`None` = the default).
     pub activity_window_minutes: Option<u32>,
     /// Whether numeric payloads are recorded and drawn as a graph (off by default; it costs
@@ -81,6 +83,7 @@ mod tests {
     fn old_settings_without_recent_list_still_load() {
         let settings: Settings = serde_json::from_str(r#"{"appearance":"dark"}"#).unwrap();
         assert!(settings.recent_profiles.is_empty());
+        assert!(!settings.show_publish);
     }
 
     #[test]

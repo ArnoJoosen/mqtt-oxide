@@ -2,12 +2,13 @@
 
 A fast desktop MQTT client for exploring topics and inspecting messages. Built with Rust and [GPUI](https://www.gpui.rs).
 
-> Early development. Publishing messages is not available yet.
+> Early development.
 
 ## Features
 
 - **Topic tree** that fills in live as messages arrive
 - **Message inspector** with collapsible JSON, raw text and hex views
+- **Publishing** to any topic, with QoS and retain, and whether the broker confirmed it
 - **Several brokers at once**, each in its own tab
 - **Activity timeline** and a graph for numeric values
 - **Light and dark themes** that follow your system, or your own

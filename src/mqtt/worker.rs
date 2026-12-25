@@ -11,14 +11,15 @@ use std::{
 use async_channel::{Sender, TrySendError};
 use rumqttc::{
     AsyncClient, ClientError, ConnectionError, Event, EventLoop, Incoming, MqttOptions, Outgoing,
-    Publish, QoS, SubscribeFilter, SubscribeReasonCode,
+    Publish, QoS, SubAck, SubscribeFilter, SubscribeReasonCode,
 };
 use tokio::sync::oneshot;
 
 use super::{
     errors::{is_foreign_answer, worth_retrying},
     options::NetworkSettings,
-    session::set_state,
+    outbox::Outbox,
+    session::{connection_lost, set_state},
 };
 use crate::{
     config,
@@ -32,9 +33,11 @@ pub async fn run(
     sender: Sender<ReceivedMessage>,
     state: Arc<Mutex<ConnectionState>>,
     dropped: Arc<AtomicU64>,
+    outbox: Arc<Outbox>,
     mut cancelled: oneshot::Receiver<()>,
 ) {
     let (client, mut event_loop) = AsyncClient::new(options, 16);
+    outbox.client.set(client.clone()).ok();
     event_loop
         .network_options
         .set_connection_timeout(settings.connect_timeout_seconds);
@@ -61,9 +64,21 @@ pub async fn run(
                 set_state(&state, ConnectionState::Failed(format!("The broker did not acknowledge the topic subscriptions within {} seconds.", settings.subscribe_timeout.as_secs())));
                 return;
             }
+            () = outbox.reset_needed() => {
+                subscription_deadline = None;
+                logged_in = false;
+                connection_lost(&state, &outbox, ConnectionState::Reconnecting(
+                    "The broker did not confirm a message in time. Reconnecting.".into()
+                ));
+                forget_requests(&mut event_loop);
+                continue;
+            }
             result = event_loop.poll() => result,
         };
 
+        if let Ok(event) = &result {
+            outbox.observe(event);
+        }
         match result {
             Ok(Event::Incoming(Incoming::ConnAck(_))) => {
                 logged_in = true;
@@ -81,21 +96,13 @@ pub async fn run(
             }
             Ok(Event::Incoming(Incoming::SubAck(ack))) => {
                 subscription_deadline = None;
-                if !matches!(
-                    ack.return_codes.first(),
-                    Some(SubscribeReasonCode::Success(_))
-                ) {
-                    set_state(&state, ConnectionState::Failed(
-                        "The broker rejected the # subscription. Check this account's topic permissions.".into()
-                    ));
+                let next = subscribed(&ack);
+                let refused = matches!(next, ConnectionState::Failed(_));
+                set_state(&state, next);
+                if refused {
                     return;
                 }
                 retry_seconds = config::RETRY_FIRST_SECONDS;
-                let system_topics = matches!(
-                    ack.return_codes.get(1),
-                    Some(SubscribeReasonCode::Success(_))
-                );
-                set_state(&state, ConnectionState::Connected { system_topics });
             }
             Ok(Event::Incoming(Incoming::Publish(publish))) => {
                 match sender.try_send(received(publish)) {
@@ -112,16 +119,18 @@ pub async fn run(
                 subscription_deadline = None;
                 let foreign = !std::mem::take(&mut logged_in) && is_foreign_answer(&error);
                 if let Some(problem) = final_problem(&error, foreign, found_broker) {
-                    set_state(&state, ConnectionState::Failed(problem));
+                    connection_lost(&state, &outbox, ConnectionState::Failed(problem));
                     return;
                 }
                 let reason = reason(&error, found_broker);
-                set_state(
+                connection_lost(
                     &state,
+                    &outbox,
                     ConnectionState::Reconnecting(format!(
                         "{reason}. Retrying in {retry_seconds}s."
                     )),
                 );
+                forget_requests(&mut event_loop);
                 tokio::select! {
                     _ = &mut cancelled => { set_state(&state, ConnectionState::Disconnected); return; }
                     () = tokio::time::sleep(Duration::from_secs(retry_seconds)) => {}
@@ -132,12 +141,40 @@ pub async fn run(
     }
 }
 
+/// Ends the connection and drops everything that was still to be sent, so that it does not go out
+/// on the next connection. Call it after `connection_lost`: only then can the app not add a
+/// message any more. Messages that were received stay.
+fn forget_requests(event_loop: &mut EventLoop) {
+    // Also takes what is still waiting in the channel of the client.
+    event_loop.clean();
+    event_loop.pending.clear();
+    event_loop.state.collision = None;
+}
+
 /// Asks for all topics. `$SYS` is asked for by name, because `#` leaves it out.
 fn subscribe(client: &AsyncClient) -> Result<(), ClientError> {
     client.try_subscribe_many([
         SubscribeFilter::new("#".into(), QoS::AtLeastOnce),
         SubscribeFilter::new("$SYS/#".into(), QoS::AtLeastOnce),
     ])
+}
+
+/// What the answer of the broker to `subscribe` means.
+fn subscribed(ack: &SubAck) -> ConnectionState {
+    let granted = |index| {
+        let code = ack.return_codes.get(index);
+        matches!(code, Some(SubscribeReasonCode::Success(_)))
+    };
+    if granted(0) {
+        ConnectionState::Connected {
+            system_topics: granted(1),
+        }
+    } else {
+        ConnectionState::Failed(
+            "The broker rejected the # subscription. Check this account's topic permissions."
+                .into(),
+        )
+    }
 }
 
 /// Tells the broker that we leave on purpose, and waits a moment until that is sent.

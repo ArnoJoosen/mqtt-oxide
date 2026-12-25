@@ -3,7 +3,7 @@
 use gpui::Context;
 use uuid::Uuid;
 
-use super::{MqttOxide, Tab};
+use super::{MqttOxide, Tab, TabView};
 use crate::state::Opened;
 
 impl MqttOxide {
@@ -48,7 +48,8 @@ impl MqttOxide {
     pub(super) fn reset_tabs_for(&mut self, profile_id: Uuid) {
         for tab in self.tabs.iter_mut() {
             if tab.workspace.profile_id == Some(profile_id) {
-                tab.task = None;
+                // The form too: the profile may now point at another broker.
+                tab.view = TabView::default();
                 tab.workspace.reset();
             }
         }
@@ -85,9 +86,9 @@ impl MqttOxide {
         let Some(tab) = self.tabs.by_id(tab_id) else {
             return;
         };
-        tab.task = None;
+        tab.view.poll_task = None;
         if tab.workspace.connect(&profile) {
-            tab.task = Some(cx.spawn(async move |entity, cx| {
+            tab.view.poll_task = Some(cx.spawn(async move |entity, cx| {
                 loop {
                     cx.background_executor()
                         .timer(crate::config::POLL_INTERVAL)
@@ -104,7 +105,7 @@ impl MqttOxide {
 
     fn disconnect_tab(&mut self, tab_id: u64, cx: &mut Context<Self>) {
         if let Some(tab) = self.tabs.by_id(tab_id) {
-            tab.task = None;
+            tab.view.poll_task = None;
             tab.workspace.disconnect();
         }
         cx.notify();

@@ -27,6 +27,12 @@ impl MqttOxide {
         cx.notify();
     }
 
+    pub(super) fn toggle_publish(&mut self, cx: &mut Context<Self>) {
+        self.settings.show_publish = !self.settings.show_publish;
+        self.save_settings();
+        cx.notify();
+    }
+
     /// Chooses how many minutes of arrival times to keep, and applies it to every tab.
     pub(super) fn set_activity_window(&mut self, minutes: u32, cx: &mut Context<Self>) {
         self.settings.activity_window_minutes = Some(minutes);

@@ -8,8 +8,8 @@ use crate::config::MAX_CONNECTIONS;
 /// An open connection tab.
 pub struct Tab<T> {
     pub workspace: Workspace,
-    /// The work that belongs to this tab. It ends when the tab is closed.
-    pub task: Option<T>,
+    /// What the window keeps for this tab, such as its running task. Gone when the tab closes.
+    pub view: T,
 }
 
 /// What happened when a tab was asked for.
@@ -23,7 +23,7 @@ pub enum Opened {
     Refused,
 }
 
-/// `T` is the kind of task a tab has, so that this file does not need GPUI.
+/// `T` is what the window keeps for each tab, so that this file does not need GPUI.
 pub struct Tabs<T> {
     open: Vec<Tab<T>>,
     /// Position of the selected tab. Always valid, or 0 when no tab is open.
@@ -46,7 +46,7 @@ impl<T> Default for Tabs<T> {
     }
 }
 
-impl<T> Tabs<T> {
+impl<T: Default> Tabs<T> {
     /// Selects the tab of a profile. Adds it at the end when there is none.
     pub fn open(&mut self, profile_id: Uuid) -> Opened {
         self.limit_hit = false;
@@ -63,7 +63,7 @@ impl<T> Tabs<T> {
         self.selected = self.open.len();
         self.open.push(Tab {
             workspace: Workspace::new(self.last_id, Some(profile_id)),
-            task: None,
+            view: T::default(),
         });
         Opened::New(self.last_id)
     }
@@ -95,10 +95,18 @@ impl<T> Tabs<T> {
         self.limit_hit = false;
     }
 
+    /// The selected tab, or nothing when no tab is open.
+    pub fn active_tab(&self) -> Option<&Tab<T>> {
+        self.open.get(self.selected)
+    }
+
+    pub fn active_tab_mut(&mut self) -> Option<&mut Tab<T>> {
+        self.open.get_mut(self.selected)
+    }
+
     /// The workspace of the selected tab, or an empty one when no tab is open.
     pub fn active(&self) -> &Workspace {
-        self.get(self.selected)
-            .map_or(&self.idle, |tab| &tab.workspace)
+        self.active_tab().map_or(&self.idle, |tab| &tab.workspace)
     }
 
     pub fn active_mut(&mut self) -> &mut Workspace {

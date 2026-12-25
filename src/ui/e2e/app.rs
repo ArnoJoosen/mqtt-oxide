@@ -10,7 +10,7 @@ use gpui_component::ActiveTheme;
 use super::broker::Broker;
 use crate::{
     config,
-    model::{ConnectionProfile, ProfileCollection, ReceivedMessage},
+    model::{ConnectionProfile, ProfileCollection, PublishStatus, ReceivedMessage},
     state::Workspace,
     storage,
     ui::{self, MqttOxide},
@@ -236,6 +236,14 @@ impl<'a> TestApp<'a> {
             let paths = topics.rows.iter().map(|row| topics.topic_path(row.node));
             paths.flatten().collect()
         })
+    }
+
+    /// Waits until the message that was published last has this result.
+    #[track_caller]
+    pub fn wait_for_publish(&mut self, result: &PublishStatus) {
+        self.wait_until(&format!("{result:?}"), |view| {
+            view.active().connection.publish_status() == result
+        });
     }
 
     /// Topic of the message in the inspector.

@@ -1,6 +1,6 @@
 //! The saved connections: finding, adding, changing and deleting them.
 
-use gpui::{App, Context, Entity, Window, prelude::*};
+use gpui::{App, Context, Entity, Focusable, Window, prelude::*};
 use uuid::Uuid;
 
 use super::{
@@ -57,6 +57,9 @@ impl MqttOxide {
         self.clear_filter(window, cx);
         self.close_menus();
         self.manager_open = true;
+        // Otherwise typing would still go to the publish form behind the pop-up.
+        let search = self.profile_filter.focus_handle(cx);
+        window.focus(&search, cx);
         self.pending_delete = None;
         cx.notify();
     }

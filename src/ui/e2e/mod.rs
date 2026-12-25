@@ -18,3 +18,4 @@ mod messages;
 mod network;
 mod performance;
 mod preferences;
+mod publish;
