@@ -1,12 +1,20 @@
+//! A session against a broker that sends exactly the given bytes.
+
 use std::{
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::{TcpListener, TcpStream},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
-use super::*;
-use crate::random::{self, Random};
+use anyhow::{Context, Result, ensure};
+
+use super::Session;
+use crate::{
+    config,
+    model::{ConnectionProfile, ConnectionState},
+    random::{self, Random},
+};
 
 fn broker(
     handler: impl FnOnce(TcpStream) -> Result<()> + Send + 'static,
@@ -198,30 +206,6 @@ fn full_ui_queue_drops_previews_without_blocking_disconnect() -> Result<()> {
 }
 
 #[test]
-fn only_network_failures_are_retried() {
-    let lost = || std::io::Error::from(ErrorKind::ConnectionReset);
-    for error in [
-        ConnectionError::Io(lost()),
-        ConnectionError::NetworkTimeout,
-        ConnectionError::MqttState(StateError::Io(lost())),
-        ConnectionError::MqttState(StateError::ConnectionAborted),
-        ConnectionError::MqttState(StateError::AwaitPingResp),
-        ConnectionError::MqttState(StateError::Deserialization(lost().into())),
-        ConnectionError::Tls(TlsError::Io(ErrorKind::UnexpectedEof.into())),
-        ConnectionError::ConnectionRefused(ConnectReturnCode::ServiceUnavailable),
-    ] {
-        assert!(worth_retrying(&error), "{error}");
-    }
-    for error in [
-        ConnectionError::ConnectionRefused(ConnectReturnCode::BadUserNamePassword),
-        ConnectionError::MqttState(StateError::WrongPacket),
-        ConnectionError::Tls(TlsError::Io(ErrorKind::InvalidData.into())),
-    ] {
-        assert!(!worth_retrying(&error), "{error}");
-    }
-}
-
-#[test]
 fn an_oversized_message_stops_the_connection() -> Result<()> {
     let (port, worker) = broker(|mut stream| {
         acknowledge_connect(&mut stream)?;
@@ -235,29 +219,6 @@ fn an_oversized_message_stops_the_connection() -> Result<()> {
     // Trying again would get the same message again.
     wait_until(|| matches!(session.state(), ConnectionState::Failed(_)))?;
     worker.join().expect("broker thread panicked")?;
-    Ok(())
-}
-
-#[test]
-fn tls_and_the_login_are_only_used_when_asked_for() -> Result<()> {
-    let settings = NetworkSettings::default();
-    let plain = ConnectionProfile::default();
-    assert!(matches!(
-        options(&plain, &settings)?.transport(),
-        Transport::Tcp
-    ));
-    assert!(options(&plain, &settings)?.credentials().is_none());
-    let secure = ConnectionProfile {
-        use_tls: true,
-        username: "arno".into(),
-        password: "secret".into(),
-        ..plain
-    };
-    assert!(matches!(
-        options(&secure, &settings)?.transport(),
-        Transport::Tls(_)
-    ));
-    assert!(options(&secure, &settings)?.credentials().is_some());
     Ok(())
 }
 

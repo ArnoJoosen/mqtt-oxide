@@ -43,7 +43,6 @@ impl Workspace {
     /// Starts a new session. Topics and their history are kept, so reconnecting does not
     /// lose the graph. Returns false if it could not start.
     pub fn connect(&mut self, profile: &ConnectionProfile) -> bool {
-        self.connection.reset();
         let started = self.connection.start(profile);
         self.tick(crate::topics::now_ms());
         started

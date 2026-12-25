@@ -40,6 +40,8 @@ struct State {
     fault: Option<Fault>,
     /// Connections accepted so far, also those that never logged in.
     attempts: usize,
+    /// Connections that are open now.
+    connected: usize,
     /// Topic and payload of the messages every new subscriber gets.
     retained: Vec<(String, Vec<u8>)>,
     subscribers: Vec<TcpStream>,
@@ -83,10 +85,17 @@ impl Broker {
                 if lock(&shared).stopped {
                     return;
                 }
-                lock(&shared).attempts += 1;
+                {
+                    let mut state = lock(&shared);
+                    state.attempts += 1;
+                    state.connected += 1;
+                }
                 let shared = shared.clone();
-                // An error only means that this client is gone.
-                thread::spawn(move || serve(stream, &shared));
+                thread::spawn(move || {
+                    // An error only means that this client is gone.
+                    serve(stream, &shared).ok();
+                    lock(&shared).connected -= 1;
+                });
             }
         });
         Self { port, state }
@@ -126,6 +135,10 @@ impl Broker {
 
     pub fn attempts(&self) -> usize {
         lock(&self.state).attempts
+    }
+
+    pub fn connected(&self) -> usize {
+        lock(&self.state).connected
     }
 
     pub fn logins(&self) -> usize {

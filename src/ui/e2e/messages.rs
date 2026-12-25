@@ -7,6 +7,7 @@ use super::{
 use crate::{
     config,
     random::{self, Random},
+    ui::MqttOxide,
 };
 
 #[gpui::test]
@@ -148,4 +149,21 @@ fn random_messages_are_drawn_without_a_crash(cx: &mut TestAppContext) {
     }
     assert_eq!(app.status(), "Connected");
     assert_eq!(app.selected_topic().as_deref(), Some("selected"));
+}
+
+#[gpui::test]
+fn the_activity_becomes_empty_when_the_last_message_expires(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/temp", "21.5");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/temp", "21.5");
+    app.click("toggle-activity");
+    app.pass_a_second();
+    assert!(!app.shows("activity-empty"));
+
+    // Nobody touches the app and no message arrives.
+    app.make_history_old();
+    app.pass_a_second();
+    assert!(app.shows("activity-empty"));
+    assert!(!app.read(MqttOxide::shows_relative_times));
 }

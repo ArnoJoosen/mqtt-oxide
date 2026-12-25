@@ -40,7 +40,7 @@ fn tab_strip(view: &MqttOxide, visible: &[usize], cx: &mut Context<MqttOxide>) -
                 .iter()
                 .filter_map(|&index| Some((index, view.tabs.get(index)?)))
                 .map(|(index, tab)| {
-                    let selected = index == view.active_tab;
+                    let selected = index == view.tabs.selected();
                     let name = view.tab_name(tab);
                     let dot = status_color(tab.workspace.connection.state(), cx);
                     div()

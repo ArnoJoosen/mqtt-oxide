@@ -294,6 +294,22 @@ impl<'a> TestApp<'a> {
         self.cx.run_until_parked();
     }
 
+    /// Makes every arrival time older than any history, without telling the window.
+    pub fn make_history_old(&mut self) {
+        self.view.update(self.cx, |view, _| {
+            for node in &mut view.active_mut().explorer.topics.nodes {
+                node.arrivals.iter_mut().for_each(|at| *at = 0);
+            }
+        });
+    }
+
+    /// Lets the clock of the app do one step.
+    pub fn pass_a_second(&mut self) {
+        self.cx.executor().advance_clock(config::HISTORY_REFRESH);
+        self.cx.run_until_parked();
+        self.film("A second later");
+    }
+
     /// How long it takes to build the window once.
     pub fn draw_time(&mut self) -> Duration {
         self.cx.update(|window, cx| {
@@ -324,9 +340,10 @@ impl<'a> TestApp<'a> {
         let state = self.read(|view| {
             let connection = view.active().connection.state();
             format!(
-                "Status: {} {}. Error: {:?}. Pop-ups: manager {}, editor {}",
+                "Status: {} {}. Errors: {:?} {:?}. Pop-ups: manager {}, editor {}",
                 connection.label(),
                 connection.detail().unwrap_or_default(),
+                view.settings_error,
                 view.profile_error,
                 view.manager_open,
                 view.editor.is_some(),
