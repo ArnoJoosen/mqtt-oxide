@@ -94,31 +94,16 @@ jobs:
           path: dist/smoke-test
           if-no-files-found: ignore
 
-  licenses:
-    name: Licenses
-    needs: tests
-    if: ${{ !failure() && !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - name: Collect the licenses of all libraries
-        run: packaging/licenses/collect.sh dist/licenses
-      - uses: actions/upload-artifact@v7
-        with:
-          name: licenses
-          path: dist/licenses
-          if-no-files-found: error
-
   windows-and-macos:
     name: ${{ matrix.name }}
-    needs: licenses
+    needs: tests
+    # Also when the tests were skipped, see above.
     if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Windows, os: windows-latest, folder: packaging/windows, script: build-zip.sh, result: dist/*.zip }
+          - { name: Windows, os: windows-latest, folder: packaging/windows, script: build-exe.sh, result: dist/*.exe }
           - { name: macOS, os: macos-latest, folder: packaging/macos, script: build-dmg.sh, result: dist/*.dmg }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -133,10 +118,6 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v8
-        with:
-          name: licenses
-          path: dist/licenses
 
       - name: Build
         env:

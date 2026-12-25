@@ -8,6 +8,8 @@ on:
     paths:
       - Cargo.lock
       - deny.toml
+      - LICENSE
+      - packaging/licenses/**
       - .github/workflows/security.yml
   # release.yml also runs this for a pull request to main.
   workflow_call:
@@ -26,3 +28,15 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories
+
+  licenses:
+    name: License texts are up to date
+    # The weekly run is only for new security problems.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # If this fails: run packaging/licenses/update.sh and commit LICENSES.txt.
+      - run: packaging/licenses/update.sh
+      - run: git diff --exit-code -- packaging/licenses/LICENSES.txt

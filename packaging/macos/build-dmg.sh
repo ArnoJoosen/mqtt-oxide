@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Builds dist/MqttOxide-<version>-macos.dmg, for Apple and Intel processors. Runs on macOS.
-# Needs the folder dist/licenses, made on Linux by packaging/licenses/collect.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -24,7 +23,7 @@ strip "$contents/MacOS/mqttoxide"
 
 sed "s/@VERSION@/$version/" packaging/macos/Info.plist > "$contents/Info.plist"
 plutil -lint "$contents/Info.plist"
-cp packaging/macos/mqttoxide.icns dist/licenses/* "$contents/Resources/"
+cp packaging/macos/mqttoxide.icns packaging/licenses/LICENSES.txt "$contents/Resources/"
 
 # "-" is a signature without an Apple account. Apple processors refuse apps without any.
 codesign --force --sign - "$work/MQTT Oxide.app"

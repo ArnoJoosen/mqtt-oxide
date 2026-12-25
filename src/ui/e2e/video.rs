@@ -69,6 +69,11 @@ pub fn prepare(cx: &mut TestAppContext) {
     cx.foreground_executor = headless.foreground_executor.clone();
 }
 
+/// Whether this test is being recorded.
+pub fn recording() -> bool {
+    VIDEO.with_borrow(Option::is_some)
+}
+
 /// Adds a single picture, to show something that moves.
 pub fn glance(cx: &mut VisualTestContext, step: &str) {
     add(cx, step, 1);

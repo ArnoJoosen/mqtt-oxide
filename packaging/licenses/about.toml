@@ -23,3 +23,5 @@ targets = [
 ]
 ignore-build-dependencies = true
 ignore-dev-dependencies = true
+# Our own license is added by update.sh.
+private = { ignore = true }

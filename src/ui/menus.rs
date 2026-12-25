@@ -175,7 +175,12 @@ pub(super) fn settings_menu(view: &MqttOxide, cx: &mut Context<MqttOxide>) -> im
                         .child("Connections")
                         .on_click(cx.listener(|this, _, window, cx| this.open_manager(window, cx))),
                 )
-                .child(entry("settings-theme", "Theme", SettingsSection::Theme, cx)),
+                .child(entry("settings-theme", "Theme", SettingsSection::Theme, cx))
+                .child(
+                    action_row("settings-licenses", "Licenses", cx).on_click(
+                        cx.listener(|this, _, window, cx| this.open_licenses(window, cx)),
+                    ),
+                ),
         )
         .children(section.map(|section| match section {
             SettingsSection::Theme => theme_panel(view, cx).into_any_element(),

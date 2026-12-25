@@ -36,7 +36,7 @@ cargo build --release --locked
 strip -o "$work/mqttoxide" "${CARGO_TARGET_DIR:-target}/release/mqttoxide"
 
 appdir=$work/AppDir
-packaging/licenses/collect.sh "$appdir/usr/share/doc/mqttoxide"
+install -Dm644 -t "$appdir/usr/share/doc/mqttoxide" packaging/licenses/LICENSES.txt
 
 mkdir -p dist
 # linuxdeploy is an AppImage itself; unpacking it avoids needing FUSE.

@@ -157,3 +157,61 @@ fn the_inspector_keeps_room_beside_wide_panels(cx: &mut TestAppContext) {
     app.drag("topic-tree-splitter", -5000.0);
     assert!(app.left("topic-tree-splitter") > 100.0);
 }
+
+#[gpui::test]
+fn the_licenses_are_in_the_app(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    let mut app = TestApp::connected(&broker, cx);
+    app.click("toggle-publish");
+    app.click("publish-message");
+    app.write("draft");
+    app.click("main-menu");
+    app.click("menu:Licenses");
+    assert!(app.shows("licenses-line:0") && !app.shows("licenses-line:200"));
+    app.scroll("licenses-text", 3200.0);
+    assert!(app.shows("licenses-line:200") && !app.shows("licenses-line:0"));
+
+    // Typing does not reach the form behind the pop-up.
+    app.write("x");
+    app.press("escape");
+    assert!(!app.shows("licenses"));
+    assert_eq!(app.publish_draft(), "draft");
+
+    app.click("main-menu");
+    app.click("menu:Licenses");
+    app.click("licenses-close");
+    assert!(!app.shows("licenses"));
+}
+
+#[gpui::test]
+fn the_licenses_can_be_saved_as_a_file(cx: &mut TestAppContext) {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("LICENSES.txt");
+    let mut app = TestApp::start(cx);
+    app.click("main-menu");
+    app.click("menu:Licenses");
+
+    app.click("licenses-save");
+    app.choose_file(None);
+    assert!(!app.shows("licenses-saved") && !path.exists());
+
+    // A folder that does not exist.
+    app.click("licenses-save");
+    app.choose_file(Some(&folder.path().join("missing/LICENSES.txt")));
+    let saved = |app: &TestApp| app.read(|view| view.licenses.as_ref()?.saved.clone());
+    assert!(saved(&app).unwrap().is_err() && app.shows("licenses-saved"));
+
+    app.click("licenses-save");
+    app.choose_file(Some(&path));
+    assert!(saved(&app).unwrap().is_ok() && app.shows("licenses-saved"));
+    let text = include_str!("../../../packaging/licenses/LICENSES.txt");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+
+    // Closing the pop-up first does not lose the file.
+    std::fs::remove_file(&path).unwrap();
+    app.click("licenses-save");
+    app.press("escape");
+    assert!(!app.shows("licenses"));
+    app.choose_file(Some(&path));
+    assert!(path.exists());
+}

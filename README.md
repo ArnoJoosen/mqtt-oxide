@@ -24,7 +24,7 @@ chmod +x MqttOxide-*.AppImage
 
 It needs a Vulkan driver. Tested on Ubuntu 24.04 and Fedora 45.
 
-**Windows:** download the `.zip` from [Releases](https://github.com/ArnoJoosen/mqtt-oxide/releases), unpack it and start `MqttOxide.exe`. Windows may warn about an unknown app: choose **More info**, then **Run anyway**.
+**Windows:** download the `.exe` from [Releases](https://github.com/ArnoJoosen/mqtt-oxide/releases) and start it. Windows may warn about an unknown app: choose **More info**, then **Run anyway**.
 
 **macOS:** download the `.dmg` from [Releases](https://github.com/ArnoJoosen/mqtt-oxide/releases) and drag the app to Applications. The first time, macOS blocks it: open **System Settings → Privacy & Security** and choose **Open Anyway**.
 
@@ -73,4 +73,4 @@ Pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MQTT Oxide is licensed under [MIT](LICENSE).
+MQTT Oxide is licensed under [MIT](LICENSE). The licenses of all libraries are in the app, under **Licenses** in the menu, and in [LICENSES.txt](packaging/licenses/LICENSES.txt).

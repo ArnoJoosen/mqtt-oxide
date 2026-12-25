@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Collects our license and those of all libraries, for every system, in the given folder.
-# Runs on Linux. Most libraries require us to include these texts in the download.
+# Updates LICENSES.txt: our license and those of all libraries, for every system. The app shows
+# this file. Most libraries require us to include these texts in the download.
+# Run it on Linux after a change of the libraries, and commit the result. CI checks that.
 set -euo pipefail
 
-out=$(realpath --canonicalize-missing "$1")
 cd "$(dirname "$0")/../.."
+out=packaging/licenses/LICENSES.txt
 
 # Pinned, so that a new upstream build cannot change ours unnoticed.
 CARGO_ABOUT_URL=https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
@@ -18,12 +19,21 @@ curl --fail --silent --show-error --location --retry 3 \
 echo "$CARGO_ABOUT_SHA256  $work/cargo-about.tar.gz" | sha256sum --check --quiet
 tar -xzf "$work/cargo-about.tar.gz" -C "$work" --strip-components=1
 
-install -Dm644 -t "$out" LICENSE
 "$work/cargo-about" generate --locked --fail \
   --config packaging/licenses/about.toml \
-  --output-file "$out/THIRD-PARTY-LICENSES.txt" \
+  --output-file "$work/libraries.txt" \
   packaging/licenses/about.hbs
 # cargo-about does not see the separate license of the icons inside gpui-kit-assets.
 assets=$(cargo metadata --locked --format-version 1 |
   grep -o '"manifest_path":"[^"]*/gpui-kit-assets-[^"]*/Cargo.toml"' | head -n 1 | cut -d'"' -f4)
-install -Dm644 "$(dirname "$assets")/LICENSE-LUCIDE" "$out/LUCIDE-ICONS-LICENSE.txt"
+
+line=$(printf '=%.0s' {1..80})
+{
+  printf 'MQTT Oxide\n\n'
+  cat LICENSE
+  printf '\n%s\nLucide icons\n\n' "$line"
+  cat "$(dirname "$assets")/LICENSE-LUCIDE"
+  printf '\n%s\n' "$line"
+  cat "$work/libraries.txt"
+} | sed 's/[[:space:]]*$//' > "$out"
+echo "Updated $out"

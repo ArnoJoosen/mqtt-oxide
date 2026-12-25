@@ -9,3 +9,7 @@ pub fn show(_: &mut VisualTestContext, _: &str) {}
 pub fn move_mouse(_: &mut VisualTestContext, _: Point<Pixels>, _: &str) {}
 
 pub fn glance(_: &mut VisualTestContext, _: &str) {}
+
+pub fn recording() -> bool {
+    false
+}

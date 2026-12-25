@@ -1,9 +1,13 @@
 //! Starts the app in a headless window and drives it like a user.
 
-use std::time::{Duration, Instant};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, prelude::*, px, size,
+    Entity, Modifiers, MouseButton, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+    point, prelude::*, px, size,
 };
 use gpui_component::ActiveTheme;
 
@@ -246,6 +250,39 @@ impl<'a> TestApp<'a> {
         });
     }
 
+    /// Answers the save window of the system. `None` cancels it.
+    pub fn choose_file(&mut self, path: Option<&Path>) {
+        let path = path.map(Path::to_owned);
+        if super::video::recording() {
+            // GPUI has no way to answer the save window of the app that draws the pictures.
+            if let Some(path) = path {
+                self.view
+                    .update(self.cx, |view, cx| view.write_licenses(Ok(path), cx));
+            }
+        } else {
+            self.cx.simulate_new_path_selection(|_| path);
+        }
+        self.cx.run_until_parked();
+        self.film("Choose a file");
+    }
+
+    /// The message in the publish form.
+    pub fn publish_draft(&self) -> String {
+        let form = |view: &MqttOxide| {
+            Some(
+                view.tabs
+                    .active_tab()?
+                    .view
+                    .publish_form
+                    .as_ref()?
+                    .message
+                    .clone(),
+            )
+        };
+        let message = self.read(form).expect("the publish form is open");
+        message.read_with(self.cx, |message, _| message.value().to_string())
+    }
+
     /// Topic of the message in the inspector.
     pub fn selected_topic(&self) -> Option<String> {
         self.read(|view| {
@@ -324,6 +361,22 @@ impl<'a> TestApp<'a> {
         self.cx.run_until_parked();
     }
 
+    /// Turns the mouse wheel over a control. Positive is down.
+    pub fn scroll(&mut self, selector: &str, distance: f32) {
+        let Some(bounds) = self.bounds(selector) else {
+            panic!("`{selector}` is not on the screen. {}", self.describe());
+        };
+        let step = format!("Scroll {selector}");
+        self.film_mouse(bounds.center(), &step);
+        self.cx.simulate_event(ScrollEvent {
+            position: bounds.center(),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-distance))),
+            ..ScrollEvent::default()
+        });
+        self.cx.run_until_parked();
+        self.film(&step);
+    }
+
     /// Makes every arrival time older than any history, without telling the window.
     pub fn make_history_old(&mut self) {
         self.view.update(self.cx, |view, _| {
@@ -370,12 +423,13 @@ impl<'a> TestApp<'a> {
         let state = self.read(|view| {
             let connection = view.active().connection.state();
             format!(
-                "Status: {} {}. Errors: {:?} {:?}. Pop-ups: manager {}, editor {}",
+                "Status: {} {}. Errors: {:?} {:?}. Pop-ups: manager {}, licenses {}, editor {}",
                 connection.label(),
                 connection.detail().unwrap_or_default(),
                 view.settings_error,
                 view.profile_error,
                 view.manager_open,
+                view.licenses.is_some(),
                 view.editor.is_some(),
             )
         });

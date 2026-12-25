@@ -101,7 +101,17 @@ packaging/linux/build-appimage.sh
 
 The result is in `dist/`. It only runs on systems at least as new as yours, so share the one from CI instead.
 
-The Windows and macOS downloads are made by `packaging/windows/build-zip.sh` and `packaging/macos/build-dmg.sh`, each on its own system. They are not signed, because that needs a paid account.
+The Windows and macOS downloads are made by `packaging/windows/build-exe.sh` and `packaging/macos/build-dmg.sh`, each on its own system. They are not signed, because that needs a paid account.
+
+## License texts
+
+The app shows `packaging/licenses/LICENSES.txt` under **Licenses** in the menu. After adding, updating or removing a library, update it on Linux and commit the result:
+
+```sh
+packaging/licenses/update.sh
+```
+
+A library with a new kind of license stops the script. Check that license first, then add it to `packaging/licenses/about.toml`.
 
 ## CI
 
@@ -110,7 +120,7 @@ The Windows and macOS downloads are made by `packaging/windows/build-zip.sh` and
 | `tests.yml` | Every pull request and every push to `develop` | Linux, in two jobs: formatting and linter; unit tests and then end-to-end tests |
 | `tests-windows-macos.yml` | A pull request to `main`, or by hand | Linter and all tests on Windows and macOS |
 | `release.yml` | A published release, by hand, or a pull request to `main` | The downloads for Linux, Windows and macOS, and whether they start. A release gets them added; otherwise you find them under **Artifacts** of the run |
-| `security.yml` | Every Monday, by hand, or a pull request that changes the libraries | Known security problems in the libraries. If one does not affect the app, add it to `deny.toml` with the reason |
+| `security.yml` | Every Monday, by hand, or a pull request that changes the libraries | Known security problems in the libraries. If one does not affect the app, add it to `deny.toml` with the reason. Also checks that the license texts are up to date |
 
 A pull request to `main` is the last gate before a release, so it runs everything: all tests on all three systems, 20 times as much random input, the downloads and whether they start, and the check of the libraries. Only merge it when every check is green.
 

@@ -1,10 +1,8 @@
-# Unpacks the finished zip, starts the app and checks that its window opens and stays open.
+# Starts the finished app and checks that its window opens and stays open.
 $ErrorActionPreference = "Stop"
 Set-Location "$PSScriptRoot/../.."
 
-$folder = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
-Expand-Archive -Path (Get-Item "dist/MqttOxide-*-windows.zip").FullName -DestinationPath $folder
-$app = Start-Process "$folder/MqttOxide/MqttOxide.exe" -PassThru
+$app = Start-Process (Get-Item "dist/MqttOxide-*-windows.exe").FullName -PassThru
 try {
     $opened = $false
     foreach ($try in 1..60) {

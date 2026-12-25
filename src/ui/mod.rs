@@ -7,6 +7,7 @@ mod connection_manager;
 mod e2e;
 mod header;
 mod json_view;
+mod licenses;
 mod menus;
 mod message_panel;
 mod preferences;
@@ -81,6 +82,8 @@ pub struct MqttOxide {
     publish_ratio: f32,
     profiles: ProfileCollection,
     /// The pop-up for managing all saved connections.
+    /// The license texts, while their pop-up is open.
+    licenses: Option<licenses::Licenses>,
     manager_open: bool,
     /// Whether a menu was open when the mouse went down on its button. That press already
     /// closes the menu as a click outside it, so the click must not open it again.
@@ -158,6 +161,7 @@ impl MqttOxide {
             activity_ratio: style::ACTIVITY_DEFAULT_RATIO,
             publish_ratio: style::PUBLISH_DEFAULT_RATIO,
             profiles,
+            licenses: None,
             manager_open: false,
             menu_open_at_press: None,
             open_menu: None,
@@ -364,6 +368,10 @@ impl Render for MqttOxide {
                 self.manager_open
                     .then(|| gpui::deferred(connection_manager::render(self, window, cx).rounded_window(corners)).with_priority(1)),
             )
+            .children(self.licenses.as_ref().map(|licenses| {
+                let pop_up = licenses::render(licenses, window, cx).rounded_window(corners);
+                gpui::deferred(pop_up).with_priority(1)
+            }))
             .children(self.editor.as_ref().map(|editor| {
                 gpui::deferred(
                     div()

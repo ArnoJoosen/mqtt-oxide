@@ -111,7 +111,7 @@ impl MqttOxide {
     }
 
     fn publish(&mut self, cx: &mut Context<Self>) {
-        if self.manager_open || self.editor.is_some() {
+        if self.manager_open || self.licenses.is_some() || self.editor.is_some() {
             return; // The form is behind a pop-up.
         }
         let Some(tab) = self.tabs.active_tab_mut() else {

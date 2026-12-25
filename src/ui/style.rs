@@ -114,6 +114,9 @@ pub(super) const WELCOME_LIST_MAX_HEIGHT: f32 = 320.0;
 /// Width of the label column in the profile editor.
 pub(super) const EDITOR_LABEL_WIDTH: f32 = 112.0;
 pub(super) const MANAGER_MAX_WIDTH: f32 = 460.0;
+/// Fits the longest lines of the license texts.
+pub(super) const LICENSES_MAX_WIDTH: f32 = 850.0;
+pub(super) const LICENSES_ROW_HEIGHT: f32 = 16.0;
 pub(super) const EDITOR_WIDTH: f32 = 680.0;
 /// Below this window width the profile editor stacks its fields.
 pub(super) const EDITOR_COMPACT_BELOW: f32 = 420.0;

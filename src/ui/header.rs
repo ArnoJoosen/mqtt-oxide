@@ -313,6 +313,11 @@ pub(super) mod tests {
         assert_only_window_buttons_work(cx, |view, window, cx| view.open_editor(None, window, cx));
     }
 
+    #[gpui::test]
+    fn window_buttons_work_behind_the_licenses(cx: &mut TestAppContext) {
+        assert_only_window_buttons_work(cx, MqttOxide::open_licenses);
+    }
+
     /// With a pop-up open, the window can be closed while the rest of the bar stays blocked.
     fn assert_only_window_buttons_work(
         cx: &mut TestAppContext,
