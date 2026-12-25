@@ -69,6 +69,11 @@ pub fn prepare(cx: &mut TestAppContext) {
     cx.foreground_executor = headless.foreground_executor.clone();
 }
 
+/// Adds a single picture, to show something that moves.
+pub fn glance(cx: &mut VisualTestContext, step: &str) {
+    add(cx, step, 1);
+}
+
 /// Shows the result of a step for a moment.
 pub fn show(cx: &mut VisualTestContext, step: &str) {
     add(cx, step, HOLD);
@@ -140,14 +145,15 @@ impl Video {
         let status = ffmpeg()
             .current_dir(self.work.path())
             .args(["-i", "raw.mkv", "-vf"])
-            .arg("pad=iw:ih+40,subtitles=captions.srt:force_style='FontSize=9,MarginV=3'")
+            .arg("tpad=stop_mode=clone:stop_duration=1,pad=iw:ih+40,subtitles=captions.srt:force_style='FontSize=9,MarginV=3'")
             .args(["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"])
             .args(["-crf", "34", "-b:v", "0", "-deadline", "realtime"])
             .args(["-cpu-used", "6", "-row-mt", "1"])
             .arg(&video)
             .status();
         assert!(status.unwrap().success(), "ffmpeg could not make the video");
-        let rows = self.pictures.div_ceil(RATE).div_ceil(3);
+        // One more second than recorded: `tpad` holds the last picture, so that it is not missed.
+        let rows = (self.pictures.div_ceil(RATE) + 1).div_ceil(3);
         let status = ffmpeg()
             .arg("-i")
             .arg(&video)

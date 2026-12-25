@@ -1,10 +1,12 @@
+use std::time::Duration;
+
 use gpui::TestAppContext;
 
 use super::{
     app::{TestApp, latest, save_connections},
     broker::{Broker, Rules},
 };
-use crate::storage;
+use crate::{config::MAX_CONNECTIONS, storage};
 
 #[gpui::test]
 fn a_new_connection_opens_and_is_still_there_after_a_restart(cx: &mut TestAppContext) {
@@ -146,7 +148,8 @@ fn tabs_do_not_mix_their_messages(cx: &mut TestAppContext) {
     office.publish("room", "cold");
     app.wait_for_message("room", "cold");
     app.wait_until("the message in the other tab", |view| {
-        latest(&view.tabs[0].workspace, "room").is_some_and(|message| message.payload == b"warm")
+        latest(&view.tabs.get(0).unwrap().workspace, "room")
+            .is_some_and(|message| message.payload == b"warm")
     });
 
     app.click("close-tab-1");
@@ -172,7 +175,7 @@ fn opening_an_open_connection_goes_to_its_tab(cx: &mut TestAppContext) {
     app.click("manager-open:Home");
     app.wait_for_status("Connected");
     assert_eq!(app.tabs(), ["Home", "Office"]);
-    assert_eq!(app.read(|view| view.active_tab), 0);
+    assert_eq!(app.read(|view| view.tabs.selected()), 0);
     assert_eq!(home.logins(), 1);
 }
 
@@ -237,7 +240,9 @@ fn closing_a_tab_keeps_the_selected_one(cx: &mut TestAppContext) {
         app.click(&format!("quick-open:{name}"));
     }
     app.click("tab-1");
-    let selected = |app: &TestApp| app.read(|view| view.tab_name(&view.tabs[view.active_tab]));
+    let selected = |app: &TestApp| {
+        app.read(|view| view.tab_name(view.tabs.get(view.tabs.selected()).unwrap()))
+    };
     assert_eq!(selected(&app), "Office");
     app.click("close-tab-0");
     assert_eq!(selected(&app), "Office");
@@ -245,6 +250,40 @@ fn closing_a_tab_keeps_the_selected_one(cx: &mut TestAppContext) {
     assert_eq!(selected(&app), "Office");
     app.click("close-tab-0");
     assert!(app.tabs().is_empty() && app.shows("new-connection"));
+}
+
+#[gpui::test]
+fn deleting_a_connection_keeps_the_selected_tab(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    save_connections(&[("Home", &broker), ("Office", &broker), ("Shop", &broker)]);
+    let mut app = TestApp::start(cx);
+    app.click("open:Home");
+    for name in ["Office", "Shop"] {
+        app.click("new-tab");
+        app.click(&format!("quick-open:{name}"));
+    }
+    app.click("tab-1");
+    let selected = |app: &TestApp| app.read(|view| view.active().id);
+    let office = selected(&app);
+
+    app.click("main-menu");
+    app.click("menu:Connections");
+    app.click("manager-delete:Home");
+    app.click("delete-confirm");
+    assert_eq!(app.tabs(), ["Office", "Shop"]);
+    assert_eq!(selected(&app), office);
+
+    // The next tab takes the place of the selected one, as when closing a tab.
+    app.click("manager-delete:Office");
+    app.click("delete-confirm");
+    assert_eq!(app.tabs(), ["Shop"]);
+
+    // Nothing closes when the change cannot be saved.
+    storage::make_unwritable();
+    app.click("manager-delete:Shop");
+    app.click("delete-confirm");
+    assert_eq!(app.tabs(), ["Shop"]);
+    app.wait_for_status("Connected");
 }
 
 #[gpui::test]
@@ -258,4 +297,74 @@ fn a_connection_that_cannot_be_saved_is_not_lost(cx: &mut TestAppContext) {
     assert!(error.starts_with("Could not save profile"), "{error}");
     // The editor stays open with what was typed, and nothing is added.
     assert!(app.shows("editor-save") && app.tabs().is_empty());
+}
+
+#[gpui::test]
+fn connecting_and_disconnecting_quickly_leaves_one_connection(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    let mut app = TestApp::connected(&broker, cx);
+    // An even number of clicks ends connected. The pauses stop the connection at different
+    // moments: before the login, while subscribing and after it.
+    for click in 0..20 {
+        app.click("toggle-connection");
+        app.wait_a_while(Duration::from_millis(click % 5 * 5));
+    }
+    app.wait_for_status("Connected");
+    app.wait_until("the old connections to close", |_| broker.connected() == 1);
+    broker.publish("home/temp", "22");
+    app.wait_for_message("home/temp", "22");
+    // Received once, so no old session is still listening.
+    assert_eq!(
+        app.read(|view| view.active().explorer.topics.message_count),
+        1
+    );
+
+    app.click("toggle-connection");
+    app.wait_until("the last one to close", |_| broker.connected() == 0);
+}
+
+#[gpui::test]
+fn every_tab_keeps_up_when_all_brokers_are_busy(cx: &mut TestAppContext) {
+    const ROUNDS: u64 = 20;
+    // Fits in the queue of one connection, so nothing may be dropped.
+    const GROUP: u64 = 200;
+    let names: Vec<_> = (0..MAX_CONNECTIONS)
+        .map(|index| format!("Broker {index}"))
+        .collect();
+    let brokers: Vec<_> = names.iter().map(|_| Broker::start()).collect();
+    let saved: Vec<_> = names.iter().map(String::as_str).zip(&brokers).collect();
+    save_connections(&saved);
+    let mut app = TestApp::start(cx);
+    for name in &names {
+        app.click("new-tab");
+        app.click(&format!("quick-open:{name}"));
+        app.wait_for_status("Connected");
+    }
+
+    for round in 1..=ROUNDS {
+        for index in 0..GROUP {
+            for (name, broker) in &saved {
+                broker.publish(&format!("{name}/{}", index % 10), format!("{round}"));
+            }
+        }
+        app.wait_until("all messages in every tab", |view| {
+            view.tabs
+                .iter()
+                .all(|tab| tab.workspace.explorer.topics.message_count == round * GROUP)
+        });
+    }
+
+    for (index, name) in names.iter().enumerate() {
+        app.read(|view| {
+            let workspace = &view.tabs.get(index).unwrap().workspace;
+            assert_eq!(workspace.connection.dropped_messages(), 0);
+            let last = latest(workspace, &format!("{name}/9")).unwrap();
+            assert_eq!(last.payload, ROUNDS.to_string().as_bytes());
+        });
+    }
+    // A tab shows its own topics as soon as it is selected.
+    app.click("tab-0");
+    let rows = app.topic_rows();
+    assert_eq!(rows.len(), 11);
+    assert!(rows.iter().all(|row| row.starts_with("Broker 0")));
 }

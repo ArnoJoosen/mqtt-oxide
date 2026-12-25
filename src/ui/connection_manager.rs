@@ -92,10 +92,7 @@ pub(super) fn render(
                         }))
                         .children(profiles.into_iter().map(|profile| {
                             let id = profile.id;
-                            let open = view
-                                .tabs
-                                .iter()
-                                .any(|tab| tab.workspace.profile_id == Some(id));
+                            let open = view.tabs.has(id);
                             let confirming = view.pending_delete == Some(id);
                             div()
                                 .id(format!("manage-{id}"))

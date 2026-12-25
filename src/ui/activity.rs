@@ -156,6 +156,7 @@ pub(super) fn render(
                     }
                     _ => Some(
                         div()
+                            .debug_selector(|| "activity-empty".into())
                             .text_sm()
                             .text_color(muted)
                             .child("Select a topic with messages to see when they arrive.")

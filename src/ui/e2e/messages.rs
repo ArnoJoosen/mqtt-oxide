@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::TestAppContext;
 
 use super::{
@@ -7,6 +9,7 @@ use super::{
 use crate::{
     config,
     random::{self, Random},
+    ui::MqttOxide,
 };
 
 #[gpui::test]
@@ -148,4 +151,78 @@ fn random_messages_are_drawn_without_a_crash(cx: &mut TestAppContext) {
     }
     assert_eq!(app.status(), "Connected");
     assert_eq!(app.selected_topic().as_deref(), Some("selected"));
+}
+
+#[gpui::test]
+fn the_arrivals_move_between_messages(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/temp", "21.5");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/temp", "21.5");
+    app.click("toggle-activity");
+    assert!(app.shows("arrivals"));
+    for value in ["22", "23", "24"] {
+        broker.publish("home/temp", value);
+        app.wait_for_message("home/temp", value);
+    }
+    let moves = |app: &mut TestApp| {
+        let mut times: Vec<_> = (0..40)
+            .map(|_| {
+                app.wait_a_while(Duration::from_millis(10));
+                app.read(|view| view.drawn_ms)
+            })
+            .collect();
+        times.dedup();
+        times.len()
+    };
+    // No message comes in. The clock alone would redraw only once in 30 steps.
+    let moving = moves(&mut app);
+    assert!(moving > 8, "{moving}");
+
+    // Without the panel, or without a connection, there is nothing to redraw for.
+    app.click("toggle-activity");
+    app.wait_a_while(Duration::from_millis(100));
+    assert!(!app.read(MqttOxide::history_moved));
+    app.click("toggle-activity");
+    app.click("toggle-connection");
+    app.wait_a_while(Duration::from_millis(100));
+    assert!(!app.read(MqttOxide::history_moved));
+}
+
+#[gpui::test]
+fn the_value_graph_grows_from_the_right(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/temp", "20");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/temp", "20");
+    app.click("toggle-activity");
+    app.click("value-graph");
+    for value in ["10", "18", "4", "20", "12"] {
+        broker.publish("home/temp", value);
+        app.wait_for_message("home/temp", value);
+        app.wait_a_while(Duration::from_millis(150));
+    }
+    let start = app.left("value-line");
+    for _ in 0..20 {
+        app.wait_a_while(Duration::from_millis(20));
+    }
+    // No message came in, but the line went on to the left.
+    assert!(app.left("value-line") < start - 5.0);
+}
+
+#[gpui::test]
+fn the_activity_becomes_empty_when_the_last_message_expires(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    broker.retain("home/temp", "21.5");
+    let mut app = TestApp::connected(&broker, cx);
+    app.wait_for_message("home/temp", "21.5");
+    app.click("toggle-activity");
+    app.pass_a_second();
+    assert!(!app.shows("activity-empty"));
+
+    // Nobody touches the app and no message arrives.
+    app.make_history_old();
+    app.pass_a_second();
+    assert!(app.shows("activity-empty"));
+    assert!(!app.read(MqttOxide::shows_relative_times));
 }

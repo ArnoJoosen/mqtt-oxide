@@ -1,8 +1,11 @@
 use gpui::TestAppContext;
 use gpui_component::ActiveTheme;
 
-use super::{app::TestApp, broker::Broker};
-use crate::storage;
+use super::{
+    app::{TestApp, save_connections},
+    broker::Broker,
+};
+use crate::{model::Appearance, storage};
 
 #[gpui::test]
 fn the_theme_is_kept_after_a_restart(cx: &mut TestAppContext) {
@@ -76,8 +79,62 @@ fn a_failed_save_is_reported_and_the_choice_still_works(cx: &mut TestAppContext)
     app.click("menu:Theme");
     app.click("menu:Dark");
     assert!(app.is_dark());
-    let error = app.read(|view| view.profile_error.clone());
+    let error = app.read(|view| view.settings_error.clone());
     assert!(error.unwrap().starts_with("Could not save settings"));
+}
+
+#[gpui::test]
+fn an_error_stays_until_the_same_file_is_saved(cx: &mut TestAppContext) {
+    let broker = Broker::start();
+    save_connections(&[("Home", &broker)]);
+    let mut app = TestApp::start(cx);
+    let choose_mode = |app: &mut TestApp, mode: &str| {
+        app.click("main-menu");
+        app.click("menu:Theme");
+        app.click(mode);
+        app.click("main-menu");
+    };
+    let open_manager = |app: &mut TestApp| {
+        app.click("main-menu");
+        app.click("menu:Connections");
+    };
+
+    storage::block_file("settings.json", true);
+    choose_mode(&mut app, "menu:Dark");
+    let name = app.other_theme();
+    choose_mode(&mut app, &format!("menu:{name}"));
+    assert_eq!(app.theme_name(), name);
+    assert!(app.shows("settings-error") && !app.shows("profile-error"));
+
+    // Saving a connection says nothing about the settings.
+    open_manager(&mut app);
+    app.click("manager-edit:Home");
+    app.fill("Profile name", "House");
+    app.click("editor-save");
+    assert_eq!(storage::load_profiles().unwrap().profiles[0].name, "House");
+    assert!(app.shows("settings-error"));
+
+    storage::block_file("profiles.json", true);
+    app.click("manager-delete:House");
+    app.click("delete-confirm");
+    app.click("manager-close");
+    assert!(app.shows("settings-error") && app.shows("profile-error"));
+
+    // The next save also writes the change that failed, but not the connections.
+    storage::block_file("settings.json", false);
+    choose_mode(&mut app, "menu:Light");
+    assert!(!app.shows("settings-error") && app.shows("profile-error"));
+    let settings = storage::load_settings();
+    assert_eq!(settings.appearance, Appearance::Light);
+    assert_eq!(settings.dark_theme, Some(name));
+
+    storage::block_file("profiles.json", false);
+    open_manager(&mut app);
+    app.click("manager-delete:House");
+    app.click("delete-confirm");
+    app.click("manager-close");
+    assert!(!app.shows("profile-error"));
+    assert!(storage::load_profiles().unwrap().profiles.is_empty());
 }
 
 #[gpui::test]

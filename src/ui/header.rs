@@ -189,8 +189,7 @@ mod tests {
     use crate::{
         config::MAX_CONNECTIONS,
         model::{ConnectionProfile, ConnectionState, ProfileCollection, Settings},
-        state::Workspace,
-        ui::{Menu, MqttOxide, Tab, bar_layout, style, window_buttons},
+        ui::{Menu, MqttOxide, bar_layout, style, window_buttons},
     };
 
     /// A window with `open` tabs. Tabs are added directly, so nothing connects or is saved.
@@ -212,12 +211,10 @@ mod tests {
             MqttOxide::new(profiles, Settings::default(), window, cx)
         });
         view.update(cx, |view, cx| {
-            for (index, id) in ids.into_iter().take(open).enumerate() {
-                view.tabs.push(Tab {
-                    workspace: Workspace::new(index as u64 + 1, Some(id)),
-                    poll_task: None,
-                });
+            for id in ids.into_iter().take(open) {
+                view.tabs.open(id);
             }
+            view.tabs.select(0);
             cx.notify();
         });
         (view, cx)
@@ -361,7 +358,7 @@ mod tests {
         cx.simulate_click(row, Modifiers::default());
         cx.run_until_parked();
         view.read_with(cx, |view, _| {
-            assert_eq!(view.active_tab, last);
+            assert_eq!(view.tabs.selected(), last);
             assert!(!(view.open_menu == Some(Menu::MoreTabs)));
         });
         assert!(cx.debug_bounds("tab-7").is_some());
@@ -482,10 +479,10 @@ mod tests {
         view.update(cx, |view, cx| {
             let extra = view.profiles.profiles[MAX_CONNECTIONS].id;
             view.open_tab(extra, cx);
-            assert_eq!(view.tabs.len(), MAX_CONNECTIONS);
-            assert!(view.tab_limit_hit);
+            assert_eq!(view.tabs.iter().count(), MAX_CONNECTIONS);
+            assert!(view.tabs.limit_hit());
             view.close_tab(0, cx);
-            assert!(!view.tab_limit_hit);
+            assert!(!view.tabs.limit_hit());
         });
     }
 }

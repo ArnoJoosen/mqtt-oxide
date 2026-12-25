@@ -45,6 +45,18 @@ pub fn make_unwritable() {
     fs::write(directory, "").unwrap();
 }
 
+/// Makes saving one file fail in this test, or work again: a folder takes the place of the file.
+#[cfg(test)]
+pub fn block_file(name: &str, blocked: bool) {
+    let path = config_dir().unwrap().join(name);
+    if blocked {
+        fs::remove_file(&path).ok();
+        fs::create_dir_all(path).unwrap();
+    } else {
+        fs::remove_dir(path).unwrap();
+    }
+}
+
 /// Folder where users can drop extra theme files.
 pub fn themes_dir() -> Result<PathBuf> {
     Ok(config_dir()?.join("themes"))
